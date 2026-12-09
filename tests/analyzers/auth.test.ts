@@ -57,3 +57,21 @@ describe('authAnalyzer', () => {
     expect(out.rules).toEqual(['auth.missing']);
   });
 });
+
+describe('authAnalyzer: alineación con el remitente', () => {
+  it('SPF correcto de otro dominio sin DMARC', async () => {
+    const out = await run([
+      'From: Soporte <support@x7k2m.x7k2m.x7k2m.us>',
+      'Authentication-Results: mx.correo.test; spf=pass smtp.mailfrom=envios-masivos.test',
+    ]);
+    expect(out.rules).toContain('auth.unaligned');
+  });
+
+  it('SPF correcto de un subdominio del remitente está alineado', async () => {
+    const out = await run([
+      'From: Banco Aurora <avisos@bancoaurora.example>',
+      'Authentication-Results: mx.correo.test; spf=pass smtp.mailfrom=envios.bancoaurora.example',
+    ]);
+    expect(out.rules).not.toContain('auth.unaligned');
+  });
+});

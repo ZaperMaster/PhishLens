@@ -1,4 +1,6 @@
-import { getHeaders } from '../parser/headers';
+import { firstAddress } from '../parser/address';
+import { getHeader, getHeaders } from '../parser/headers';
+import { registrableDomain } from '../utils/domains';
 import type { Header } from '../parser/types';
 import { defineAnalyzer, type Finding } from './types';
 
@@ -161,6 +163,10 @@ export const authAnalyzer = defineAnalyzer({
 
     const findings: Finding[] = [];
     const checks = [data.spf, data.dkim, data.dmarc];
+    const fromDomain = firstAddress(getHeader(email.headers, 'from')?.raw)?.domain ?? null;
+    const fromReg = fromDomain ? registrableDomain(fromDomain) : null;
+    /** ¿El dominio autenticado es el mismo (dominio registrable) que el del From? */
+    const aligned = (c: AuthCheck) => !fromReg || !c.domain || registrableDomain(c.domain) === fromReg;
     if (checks.every((c) => c.result === null)) {
       findings.push({
         rule: 'auth.missing',
@@ -174,7 +180,12 @@ export const authAnalyzer = defineAnalyzer({
           break;
         case 'pass':
         case 'bestguesspass':
-          findings.push({ rule: 'auth.pass', message: `${name} correcto${c.domain ? ` para ${c.domain}` : ''}.` });
+          findings.push({
+            rule: 'auth.pass',
+            message: aligned(c)
+              ? `${name} correcto${c.domain ? ` para ${c.domain}` : ''}.`
+              : `${name} correcto para ${c.domain}, pero ese no es el dominio del remitente (${fromDomain}).`,
+          });
           break;
         case 'fail':
         case 'hardfail':
@@ -186,6 +197,21 @@ export const authAnalyzer = defineAnalyzer({
         default:
           findings.push({ rule: 'auth.neutral', message: `${name}: ${c.explanation}` });
       }
+    }
+
+    // Alineación (lo que exige DMARC): SPF o DKIM deben validar el MISMO dominio
+    // que ve el usuario en el From. Si DMARC ya dio resultado, manda DMARC.
+    const isPass = (c: AuthCheck) => c.result === 'pass' || c.result === 'bestguesspass';
+    const dmarcDecided = data.dmarc.result === 'pass' || data.dmarc.result === 'fail';
+    const hasResults = checks.some((c) => c.result !== null);
+    if (fromReg && hasResults && !dmarcDecided && ![data.spf, data.dkim].some((c) => isPass(c) && aligned(c))) {
+      const passed = [data.spf, data.dkim].filter((c) => isPass(c) && c.domain).map((c) => `${c.mechanism.toUpperCase()} para ${c.domain}`);
+      findings.push({
+        rule: 'auth.unaligned',
+        message: passed.length
+          ? `Solo se autenticó ${passed.join(' y ')}, que no es el dominio del remitente (${fromDomain}). Cualquiera puede poner ese From.`
+          : `Nada autentica el dominio del remitente (${fromDomain}) y no hay resultado DMARC.`,
+      });
     }
     return { findings, data };
   },
