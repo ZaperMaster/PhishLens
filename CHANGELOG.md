@@ -3,6 +3,21 @@
 Todos los cambios relevantes de PhishLens se documentan aquí.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa [versionado semántico](https://semver.org/lang/es/).
 
+## [1.2.0] - 2026-12-09
+
+Mejoras tras comparar PhishLens con otros analizadores (MXToolbox, PowerDMARC, ThePhish, PEFA, eml_analyzer y las reglas de Sublime Security).
+
+### Añadido
+
+- **Indicadores (IOC)**: nuevo panel con dominios, IP públicas, direcciones, URL y SHA-256 para copiar de uno en uno o todos a la vez, con enlaces de consulta manual a VirusTotal, urlscan y AbuseIPDB (solo dominios, IP y hashes). También en el HTML exportado y en el JSON.
+- **Redirecciones abiertas**: se desenvuelven las de Google (`/url` y AMP), Bing, YouTube, Facebook, LinkedIn y otras, y el destino final se analiza con todas las reglas (+10). Los Safe Links de Microsoft se desenvuelven sin penalizar.
+- **Adjuntos HTML y SVG por dentro**: HTML smuggling (`atob`, `Blob`, `createObjectURL`, base64 enorme) (+30), código ofuscado, formularios de inicio de sesión falsos, redirecciones automáticas y tu dirección escrita dentro (+25).
+- **PDF por dentro**: JavaScript, `/OpenAction`, `/Launch`, ficheros incrustados y XFA, aunque los nombres estén ofuscados con `#xx` (+20). Los enlaces del PDF se analizan como el resto.
+- **Fraude telefónico («callback phishing»)**: facturas o suscripciones falsas con un teléfono para «cancelar» (+20).
+- **Falsos avisos de entrega**: correos `multipart/report` o con asunto de rebote que no envía el servidor de correo (+15). Lo usaban 4 de 7 correos reales de spam probados.
+- Más alojamientos gratuitos: IPFS (`w3s.link`, `nftstorage.link`, Pinata, Fleek, 4EVERLAND), CodePen y JSFiddle.
+- 21 tests nuevos (173 en total).
+
 ## [1.1.0] - 2026-12-09
 
 Detección mucho más amplia, ajustada con correos de spam y phishing reales que la versión 1.0.0 daba por legítimos.
@@ -46,5 +61,6 @@ Primera versión pública.
 - **Seguridad**: el contenido del correo se trata como hostil; no se usa `innerHTML`, no se cargan imágenes remotas y se aplica una CSP estricta con Trusted Types.
 - **Calidad**: 123 tests con Vitest, CI con GitHub Actions, CodeQL, Dependabot y despliegue automático en GitHub Pages.
 
+[1.2.0]: https://github.com/ZaperMaster/PhishLens/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ZaperMaster/PhishLens/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ZaperMaster/PhishLens/releases/tag/v1.0.0

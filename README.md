@@ -37,10 +37,11 @@ el contenido, la ruta, los enlaces y los adjuntos para darte un **veredicto razo
 |---|---|
 | **Autenticación** | Resultados de SPF, DKIM y DMARC de `Authentication-Results`, explicados en lenguaje llano, y si de verdad autentican **el dominio del remitente visible** (un SPF correcto de otro dominio no sirve de nada). |
 | **Remitente** | From, Reply-To y Return-Path; nombres visibles engañosos («PayPal» desde otro dominio), dominios parecidos a marcas, **homógrafos** (letras cirílicas o griegas que parecen latinas, punycode), cuentas gratuitas que se hacen pasar por empresas, **TLD que no existen** (lista oficial de IANA), dominios y direcciones generados al azar y remitentes que usan **tu propio nombre de usuario**. |
-| **Contenido y cabeceras** | Asuntos ofuscados con caracteres invisibles o letras «decorativas» (𝐏𝐫𝐞𝐦𝐢𝐨), textos que juran ser «de confianza», peticiones de contraseñas o datos, urgencia y amenazas, cebos de dinero, premios o casinos, direcciones de criptomonedas, saludos con tu nombre de usuario, marcas en el asunto, **texto oculto** de relleno, marcas de filtros antispam, `Message-ID` roto, falsos «Re:» y estructura MIME rota. |
+| **Contenido y cabeceras** | Asuntos ofuscados con caracteres invisibles o letras «decorativas» (𝐏𝐫𝐞𝐦𝐢𝐨), textos que juran ser «de confianza», peticiones de contraseñas o datos, urgencia y amenazas, cebos de dinero, premios o casinos, direcciones de criptomonedas, saludos con tu nombre de usuario, marcas en el asunto, **texto oculto** de relleno, **fraude telefónico** (facturas falsas con un número «para cancelar»), **falsos avisos de entrega fallida** (`multipart/report` que no envía el servidor), marcas de filtros antispam, `Message-ID` roto, falsos «Re:» y estructura MIME rota. |
 | **Ruta** | Línea temporal de los saltos `Received` (servidor, IP, protocolo y retraso entre saltos), con avisos de fechas incoherentes. |
-| **Enlaces** | Análisis estático: texto que muestra un dominio y lleva a otro, IP en lugar de dominio, `@` en la URL, acortadores, TLD de riesgo, `http` sin cifrar, formularios e imágenes remotas; también las URLs de las **imágenes**, enlaces **ocultos**, alojamientos gratuitos donde cualquiera publica (`storage.googleapis.com`, Firebase, Netlify...), WhatsApp o Telegram y URLs que llevan **tu dirección** para rastrearte. **Nunca se abren.** |
-| **Adjuntos** | Nombre, tipo, tamaño y **SHA-256**; extensiones peligrosas y doble extensión (`factura.pdf.exe`), macros de Office, tipo real según los *magic bytes* distinto del declarado y contenido de los ZIP (sin descomprimir). **Nunca se ejecutan.** |
+| **Enlaces** | Análisis estático: texto que muestra un dominio y lleva a otro, IP en lugar de dominio, `@` en la URL, acortadores, TLD de riesgo, `http` sin cifrar, formularios e imágenes remotas; también las URLs de las **imágenes**, enlaces **ocultos**, alojamientos gratuitos donde cualquiera publica (`storage.googleapis.com`, Firebase, Netlify...), WhatsApp o Telegram y URLs que llevan **tu dirección** para rastrearte. Desenvuelve las **redirecciones abiertas** (Google, AMP, Bing, YouTube, Facebook, LinkedIn, Safe Links...) y analiza también el destino final. **Nunca se abren.** |
+| **Adjuntos** | Nombre, tipo, tamaño y **SHA-256**; extensiones peligrosas y doble extensión (`factura.pdf.exe`), macros de Office, tipo real según los *magic bytes* distinto del declarado y contenido de los ZIP (sin descomprimir). Por dentro: **HTML smuggling**, páginas falsas de inicio de sesión, redirecciones y código ofuscado en adjuntos HTML/SVG, y JavaScript, acciones automáticas, ficheros incrustados y enlaces en los **PDF**. **Nunca se ejecutan.** |
+| **Indicadores (IOC)** | Dominios, IP públicas, direcciones, URL y hashes listos para copiar a un SIEM o a una lista de bloqueo, con enlaces de consulta manual a VirusTotal, urlscan y AbuseIPDB (solo dominios, IP y hashes; nada se consulta si no pulsas). |
 
 Cada señal suma puntos (por ejemplo, adjunto ejecutable +30, DMARC falla +25, enlace
 engañoso +20). Con 30 o más el correo es **sospechoso** y con 60 o más, **probable phishing**.
@@ -75,7 +76,7 @@ Para generar la versión de producción: `npm run build` (queda en `dist/`).
 ## Tests
 
 ```powershell
-npm test            # 152 tests con Vitest
+npm test            # 173 tests con Vitest
 npm run typecheck   # comprobación de tipos de TypeScript
 ```
 
@@ -100,17 +101,31 @@ El correo se trata como **contenido hostil**:
 - En el repositorio: CodeQL, Dependabot, escaneo de secretos con *push protection* y
   `npm audit` en el CI.
 
+## Comparación con otras herramientas
+
+| | PhishLens | Analizadores de cabeceras web (MXToolbox, PowerDMARC...) | ThePhish / PEFA / eml_analyzer | Sublime Security |
+|---|---|---|---|---|
+| Sin servidor, el correo no sale de tu equipo | ✅ | ❌ | ⚠️ autoalojado | ❌ |
+| SPF/DKIM/DMARC y ruta `Received` | ✅ | ✅ | ✅ | ✅ |
+| Remitente, homógrafos y dominios parecidos | ✅ | ❌ | ⚠️ | ✅ |
+| Enlaces engañosos y redirecciones abiertas | ✅ | ❌ | ⚠️ vía servicios externos | ✅ |
+| Contenido de adjuntos HTML y PDF | ✅ estático | ❌ | ⚠️ vía sandbox externo | ✅ |
+| Fraude telefónico y falsos rebotes | ✅ | ❌ | ❌ | ✅ |
+| IOC para copiar | ✅ | ❌ | ✅ | ✅ |
+| Reputación en VirusTotal/urlscan | 🔗 a mano | ❌ | ✅ automática | ✅ |
+| Explicación en español sencillo | ✅ | ❌ | ❌ | ❌ |
+
 ## Estructura
 
 ```
 src/
 ├── parser/      # lectura del .eml: cabeceras, MIME, codificaciones, Received
-├── analyzers/   # auth, sender, content, route, links, attachments → informe
+├── analyzers/   # auth, sender, content, route, links, attachments, iocs → informe
 ├── scoring/     # reglas, pesos y veredicto
 ├── data/        # marcas, proveedores gratuitos, acortadores, TLD de IANA...
 ├── export/      # JSON y HTML autónomo
 ├── ui/          # interfaz (sin innerHTML)
-└── utils/       # dominios, homógrafos y HTML a texto
+└── utils/       # dominios, homógrafos, HTML a texto e inspección de adjuntos HTML/PDF
 samples/         # 5 correos de ejemplo con empresas y dominios ficticios
 tests/           # tests de Vitest
 ```
@@ -125,8 +140,11 @@ que ya conozcas. Lo que todavía no hace:
   pública en DNS, y la página no hace peticiones de red a propósito.
 - **Detectar dominios registrados hace poco** (WHOIS/RDAP), que es una señal muy fiable de
   phishing, pero también requiere red.
-- Consultar listas de reputación de URLs y de hashes de adjuntos (VirusTotal, URLhaus...).
-- Analizar el contenido de documentos PDF y de Office más allá de la extensión y las macros.
+- Consultar automáticamente listas de reputación (VirusTotal, URLhaus...): solo se ofrecen
+  enlaces para buscarlo a mano, porque la página no envía tus datos a nadie.
+- **Leer códigos QR** de las imágenes («quishing»): necesitaría una librería de decodificación.
+- Revisar la cadena **ARC** de los reenvíos y los flujos comprimidos de los PDF (solo se miran
+  los objetos sin comprimir) y de los documentos de Office.
 - Abrir archivos `.msg` de Outlook.
 
 ## Licencia
