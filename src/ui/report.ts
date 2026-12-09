@@ -8,6 +8,7 @@ import type { AuthCheck } from '../analyzers/auth';
 import type { LinkInfo } from '../analyzers/links';
 import { formatDuration } from '../analyzers/route';
 import type { Address, ParsedEmail } from '../parser';
+import { THRESHOLDS } from '../scoring/score';
 import { htmlToText } from '../utils/html';
 import { el, formatBytes, truncate } from './dom';
 import { AUTH_NAMES, KIND_ICON, LINK_SOURCE, VERDICT_INFO } from './labels';
@@ -122,8 +123,9 @@ function renderVerdict(report: Report): HTMLElement {
           attrs: {
             min: '0',
             max: '100',
-            low: '30',
-            high: '60',
+            // El color de la barra sigue al veredicto: el umbral exacto ya cuenta como zona alta
+            low: String(THRESHOLDS.suspicious - 0.5),
+            high: String(THRESHOLDS.phishing - 0.5),
             optimum: '0',
             value: String(score),
             'aria-label': `Puntuación de riesgo: ${score} de 100`,

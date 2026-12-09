@@ -557,6 +557,8 @@ h3 {
 }
 
 .reasons summary {
+  position: relative;
+  padding-right: 3rem; /* hueco para los puntos */
   cursor: pointer;
   font-weight: 600;
 }
@@ -569,7 +571,9 @@ h3 {
 }
 
 .weight {
-  float: right;
+  position: absolute;
+  top: 0;
+  right: 0;
   font-family: var(--mono);
   font-weight: 700;
   color: var(--risk);
