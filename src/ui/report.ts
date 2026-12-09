@@ -8,32 +8,13 @@ import type { AuthCheck } from '../analyzers/auth';
 import type { LinkInfo } from '../analyzers/links';
 import { formatDuration } from '../analyzers/route';
 import type { Address, ParsedEmail } from '../parser';
-import type { Verdict } from '../scoring/score';
 import { htmlToText } from '../utils/html';
 import { el, formatBytes, truncate } from './dom';
+import { AUTH_NAMES, KIND_ICON, LINK_SOURCE, VERDICT_INFO } from './labels';
 
 const MAX_BODY_CHARS = 20_000;
 const MAX_TEXT = 300;
 
-const VERDICT_INFO: Record<Verdict, { emoji: string; title: string; text: string }> = {
-  legit: {
-    emoji: '🟢',
-    title: 'Parece legítimo',
-    text: 'No se han encontrado señales claras de phishing. Aun así, desconfía si te piden datos o pagos urgentes.',
-  },
-  suspicious: {
-    emoji: '🟡',
-    title: 'Sospechoso',
-    text: 'Hay señales que no encajan. No hagas clic ni abras adjuntos sin comprobarlo por otro canal.',
-  },
-  phishing: {
-    emoji: '🔴',
-    title: 'Probable phishing',
-    text: 'Varias señales graves apuntan a un engaño. No hagas clic, no respondas y no abras los adjuntos.',
-  },
-};
-
-const KIND_ICON = { risk: '⚠️', info: 'ℹ️', ok: '✅' } as const;
 
 /* ---------- Piezas comunes ---------- */
 
@@ -159,8 +140,6 @@ function renderVerdict(report: Report): HTMLElement {
 
 /* ---------- Secciones ---------- */
 
-const AUTH_NAMES = { spf: 'SPF', dkim: 'DKIM', dmarc: 'DMARC' } as const;
-
 function authTone(result: string | null): 'ok' | 'warn' | 'risk' | 'neutral' {
   if (result === 'pass') return 'ok';
   if (result === 'fail' || result === 'permerror') return 'risk';
@@ -256,7 +235,7 @@ function renderRoute(report: Report, findings: ReportFinding[]): HTMLElement {
 
 function renderLink(link: LinkInfo): HTMLElement {
   const risky = link.issues.length > 0;
-  const sourceLabel = { html: 'Enlace HTML', texto: 'Texto plano', formulario: 'Formulario' }[link.source];
+  const sourceLabel = LINK_SOURCE[link.source];
   return el(
     'li',
     risky ? 'link link--risk' : 'link',

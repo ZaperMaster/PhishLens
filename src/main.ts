@@ -2,6 +2,7 @@ import { analyzeEmail } from './analyzers';
 import { parseEml } from './parser';
 import { SAMPLES } from './samples';
 import { clear, el } from './ui/dom';
+import { exportToolbar } from './ui/export';
 import { initInput } from './ui/input';
 import { renderReport } from './ui/report';
 import { initTheme } from './ui/theme';
@@ -30,7 +31,7 @@ async function analyze(content: Uint8Array | string, label: string): Promise<voi
     const report = await analyzeEmail(email);
     if (run !== running) return; // ya se ha pedido otro análisis
     clear(reportSection);
-    reportSection.append(renderReport(report, email));
+    reportSection.append(renderReport(report, email, exportToolbar(report)));
     reportSection.hidden = false;
     setStatus(`Análisis de ${label} terminado. Todo se ha hecho en tu navegador.`);
     reportSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
