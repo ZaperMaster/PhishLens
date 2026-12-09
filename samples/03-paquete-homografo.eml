@@ -1,0 +1,43 @@
+Return-Path: <notificaciones@xn--nimbenvios-hvi.example>
+Received: from mx1.correo.test (mx1.correo.test [192.0.2.20])
+	by buzon.correo.test with LMTP; Thu, 5 Dec 2024 18:02:44 +0100
+Received: from smtp.xn--nimbenvios-hvi.example (unknown [203.0.113.200])
+	by mx1.correo.test with ESMTP id c0ffee; Thu, 5 Dec 2024 18:02:40 +0100
+Authentication-Results: mx1.correo.test;
+	spf=softfail (correo.test: 203.0.113.200 no aparece en el SPF) smtp.mailfrom=xn--nimbenvios-hvi.example;
+	dkim=none;
+	dmarc=none header.from=xn--nimbenvios-hvi.example
+From: =?UTF-8?Q?Nimbo_Env=C3=ADos?= <notificaciones@xn--nimbenvios-hvi.example>
+To: lucia.perez@correo.test
+Subject: =?UTF-8?Q?Tu_paquete_est=C3=A1_retenido:_pago_de_1,99_=E2=82=AC_pendiente?=
+Date: Thu, 5 Dec 2024 18:02:31 +0100
+Message-ID: <pkg-55120@xn--nimbenvios-hvi.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="nimbo-01"
+
+--nimbo-01
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Hola:
+
+Tu paquete NB-4471-ES está retenido en nuestro almacén por un pago pendiente
+de 1,99 € en concepto de aduanas.
+
+Paga ahora para recibirlo mañana: https://bit.ly/nimbo-pago-ES
+Si no pagas en 48 horas, el paquete volverá al remitente.
+
+Adjuntamos la etiqueta de envío.
+
+Nimbo Envíos
+
+--nimbo-01
+Content-Type: text/html; name="etiqueta_envio.html"
+Content-Disposition: attachment; filename="etiqueta_envio.html"
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWw+PGh0bWw+PGJvZHk+PHA+RXRpcXVldGEgZGUgZW52w61vIHBlbmRp
+ZW50ZTwvcD48Zm9ybSBhY3Rpb249Imh0dHBzOi8vbmltYm9lbnZpb3MtZW50cmVnYXMudG9w
+L3BhZ28iPjxpbnB1dCBuYW1lPSJ0YXJqZXRhIj48L2Zvcm0+PC9ib2R5PjwvaHRtbD4=
+
+--nimbo-01--

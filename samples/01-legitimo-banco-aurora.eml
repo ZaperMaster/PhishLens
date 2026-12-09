@@ -1,0 +1,61 @@
+Return-Path: <rebotes@envios.bancoaurora.example>
+Delivered-To: lucia.perez@correo.test
+Received: from mx1.correo.test (mx1.correo.test [192.0.2.20])
+	by buzon.correo.test with LMTP; Tue, 3 Dec 2024 09:15:04 +0100
+Received: from envios.bancoaurora.example (envios.bancoaurora.example [203.0.113.10])
+	by mx1.correo.test with ESMTPS id 4f2a91; Tue, 3 Dec 2024 09:15:02 +0100
+Authentication-Results: mx1.correo.test;
+	spf=pass (correo.test: 203.0.113.10 autorizado) smtp.mailfrom=envios.bancoaurora.example;
+	dkim=pass header.d=bancoaurora.example header.s=avisos2024;
+	dmarc=pass (p=reject) header.from=bancoaurora.example
+DKIM-Signature: v=1; a=rsa-sha256; d=bancoaurora.example; s=avisos2024; c=relaxed/relaxed;
+	h=from:to:subject:date; bh=ZmljdGljaW8=; b=ZmlybWEgZGUgZWplbXBsbw==
+From: Banco Aurora <avisos@bancoaurora.example>
+To: =?UTF-8?Q?Luc=C3=ADa_P=C3=A9rez?= <lucia.perez@correo.test>
+Subject: =?UTF-8?Q?Tu_extracto_de_noviembre_ya_est=C3=A1_disponible?=
+Date: Tue, 3 Dec 2024 09:15:00 +0100
+Message-ID: <20241203091500.7731@bancoaurora.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="aurora-mixed-01"
+
+--aurora-mixed-01
+Content-Type: multipart/alternative; boundary="aurora-alt-01"
+
+--aurora-alt-01
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Hola, Lucía:
+
+Tu extracto de noviembre ya está disponible en tu área de clientes:
+https://www.bancoaurora.example/clientes/extractos
+
+Te lo adjuntamos también en PDF. Recuerda que Banco Aurora nunca te pedirá
+tus claves por correo electrónico.
+
+Un saludo,
+Banco Aurora
+
+--aurora-alt-01
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body style="font-family:sans-serif">
+<img src="https://www.bancoaurora.example/img/logo.png" alt="Banco Aurora">
+<p>Hola, Lucía:</p>
+<p>Tu extracto de noviembre ya está disponible en
+<a href="https://www.bancoaurora.example/clientes/extractos">tu área de clientes</a>.</p>
+<p>Te lo adjuntamos también en PDF. Recuerda que Banco Aurora nunca te pedirá tus claves por correo electrónico.</p>
+<p>Un saludo,<br>Banco Aurora · <a href="https://www.bancoaurora.example">www.bancoaurora.example</a></p>
+</body></html>
+
+--aurora-alt-01--
+
+--aurora-mixed-01
+Content-Type: application/pdf; name="extracto-noviembre-2024.pdf"
+Content-Disposition: attachment; filename="extracto-noviembre-2024.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJSBleHRyYWN0byBmaWN0aWNpbyBkZSBCYW5jbyBBdXJvcmEKJSVFT0YK
+
+--aurora-mixed-01--

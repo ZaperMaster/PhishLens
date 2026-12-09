@@ -1,0 +1,39 @@
+Return-Path: <nubiacloud.facturacion@gmail.com>
+Received: from mx1.correo.test (mx1.correo.test [192.0.2.20])
+	by buzon.correo.test with LMTP; Mon, 9 Dec 2024 11:20:09 +0100
+Received: from mail-sor-f41.google.test (mail-sor-f41.google.test [192.0.2.141])
+	by mx1.correo.test with ESMTPS id 5d1e77; Mon, 9 Dec 2024 11:20:08 +0100
+Authentication-Results: mx1.correo.test;
+	spf=pass smtp.mailfrom=gmail.com;
+	dkim=pass header.d=gmail.com;
+	dmarc=pass header.from=gmail.com
+From: =?UTF-8?Q?Facturaci=C3=B3n_Nubia_Cloud?= <nubiacloud.facturacion@gmail.com>
+To: administracion@empresa-cliente.test
+Subject: Factura vencida NC-2024-0423 - aviso de corte del servicio
+Date: Mon, 9 Dec 2024 11:20:01 +0100
+Message-ID: <CAF0x8n4q@mail.gmail.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="nubia-mix"
+
+--nubia-mix
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Buenos días:
+
+Su factura NC-2024-0423 de 1.249,00 € está vencida. Si no se abona hoy,
+suspenderemos su almacenamiento en la nube y se perderán los datos.
+
+Adjuntamos la factura. Ábrala y siga las instrucciones de pago.
+
+Atentamente,
+Departamento de Facturación · Nubia Cloud
+
+--nubia-mix
+Content-Type: application/pdf; name="Factura_NC-2024-0423.pdf.exe"
+Content-Disposition: attachment; filename="Factura_NC-2024-0423.pdf.exe"
+Content-Transfer-Encoding: base64
+
+TVqQAAMAAAAEAAAA//8AALgAAAAAAAAAQAAAAAAAAAA=
+
+--nubia-mix--
