@@ -4,9 +4,11 @@ import { getHeader } from '../parser/headers';
 import {
   brandsMentioned,
   findLookalike,
+  hasValidTld,
   homographReason,
   isIdn,
   normalizeWords,
+  randomDomainReason,
   registrableDomain,
   toUnicodeHost,
 } from '../utils/domains';
@@ -93,7 +95,40 @@ export const senderAnalyzer = defineAnalyzer({
       if (look) findings.push({ rule: 'domain.lookalike', message: `${where}: ${look.reason}.` });
     }
 
-    // 4. Respuestas o rebotes hacia otro dominio
+    // 4. Dominios inventados o con aspecto aleatorio
+    for (const [where, domain] of domains) {
+      if (!hasValidTld(domain)) {
+        findings.push({
+          rule: 'domain.invalid-tld',
+          message: `${where}: ${domain} termina en «.${domain.split('.').pop()}», que no es un dominio de primer nivel real. Esa dirección es falsa.`,
+        });
+      }
+    }
+    if (from && fromDomain) {
+      const random = randomDomainReason(toUnicodeHost(fromDomain));
+      if (random) findings.push({ rule: 'sender.random', message: `El dominio ${fromDomain} ${random}: típico de dominios desechables.` });
+      const local = from.address.split('@')[0] ?? '';
+      if (/\d{6,}/.test(local)) {
+        findings.push({ rule: 'sender.random', message: `La dirección «${local}» lleva una ristra de números: típico de cuentas creadas en masa.` });
+      }
+    }
+
+    // 5. El remitente se hace llamar como tú (tu nombre de usuario o tu dirección)
+    const to = firstAddress(getHeader(email.headers, 'to')?.raw);
+    if (from && to?.address) {
+      const name = normalizeWords(from.name).trim();
+      const user = (to.address.split('@')[0] ?? '').toLowerCase();
+      const userBase = user.replace(/\d+$/, '');
+      const candidates = new Set([user, userBase].map((u) => normalizeWords(u).trim()).filter((u) => u.length >= 4));
+      if (name && (candidates.has(name) || name === normalizeWords(to.address).trim()) && from.address.toLowerCase() !== to.address.toLowerCase()) {
+        findings.push({
+          rule: 'sender.uses-your-name',
+          message: `El remitente se llama «${from.name.trim()}», igual que tu dirección (${to.address}), para que creas que te lo envías tú o que es algo tuyo.`,
+        });
+      }
+    }
+
+    // 6. Respuestas o rebotes hacia otro dominio
     if (fromReg) {
       for (const r of replyTo) {
         if (r.domain && registrableDomain(toUnicodeHost(r.domain)) !== fromReg) {

@@ -60,3 +60,25 @@ describe('senderAnalyzer', () => {
     expect(out.rules).toEqual(['sender.missing-from']);
   });
 });
+
+describe('senderAnalyzer: remitentes desechables', () => {
+  it('TLD que no existe', async () => {
+    const out = await run(['From: Aviso <alerta@qzvkt.bft>']);
+    expect(out.rules).toContain('domain.invalid-tld');
+  });
+
+  it('dominio con etiquetas repetidas y dirección con muchos números', async () => {
+    const out = await run(['From: Soporte <support.5550123456@x7k2m.x7k2m.x7k2m.us>']);
+    expect(out.rules.filter((r) => r === 'sender.random')).toHaveLength(2);
+  });
+
+  it('el remitente se hace llamar como tu dirección', async () => {
+    const out = await run(['From: Ana.lopez <envios@clubventajas.test>', 'To: ana.lopez22@correo.test']);
+    expect(out.rules).toContain('sender.uses-your-name');
+  });
+
+  it('enviarte un correo a ti mismo no es sospechoso', async () => {
+    const out = await run(['From: ana.lopez22 <ana.lopez22@correo.test>', 'To: ana.lopez22@correo.test']);
+    expect(out.rules).not.toContain('sender.uses-your-name');
+  });
+});
