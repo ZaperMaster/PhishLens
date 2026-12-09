@@ -1,0 +1,133 @@
+# PhishLens
+
+<p>
+  <a href="https://zapermaster.github.io/PhishLens/"><img alt="Web" src="https://img.shields.io/badge/Web-PhishLens-2f6bff?style=flat-square&logo=googlechrome&logoColor=white"></a>
+  <a href="https://github.com/ZaperMaster/PhishLens/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ZaperMaster/PhishLens/ci.yml?branch=main&style=flat-square&label=tests"></a>
+  <a href="https://github.com/ZaperMaster/PhishLens/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/ZaperMaster/PhishLens/codeql.yml?branch=main&style=flat-square&label=CodeQL"></a>
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white">
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white">
+  <img alt="Vitest" src="https://img.shields.io/badge/Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white">
+  <img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-green?style=flat-square">
+</p>
+
+Analizador de correos sospechosos que funciona **100 % en el navegador**. Arrastras un
+archivo `.eml` (o pegas sus cabeceras) y PhishLens revisa la autenticación, el remitente,
+la ruta, los enlaces y los adjuntos para darte un **veredicto razonado**: 🟢 legítimo,
+🟡 sospechoso o 🔴 probable phishing, con una puntuación de 0 a 100 y el porqué de cada punto.
+
+> 🔒 **Tu correo nunca sale de tu equipo.** No hay servidor ni se sube nada; los enlaces y
+> los adjuntos no se abren nunca y las imágenes remotas no se cargan.
+
+**Pruébalo:** <https://zapermaster.github.io/PhishLens/> (trae 5 correos de ejemplo inventados).
+
+<p align="center">
+  <img src="docs/capturas/informe-claro.png" alt="Informe de PhishLens sobre un correo con dominio homógrafo: veredicto Probable phishing, riesgo 100/100 y los motivos" width="900">
+</p>
+
+| | |
+|---|---|
+| ![Informe en tema oscuro de una factura falsa con adjunto .pdf.exe](docs/capturas/informe-oscuro.png) | ![Informe en el móvil](docs/capturas/movil.png) |
+| **Tema oscuro**: factura falsa enviada desde Gmail con un adjunto `.pdf.exe` | **Móvil**: el mismo informe adaptado a pantalla estrecha |
+| ![Pantalla de inicio con la zona para arrastrar el correo y los ejemplos](docs/capturas/inicio.png) | |
+| **Inicio**: arrastra el `.eml`, pega las cabeceras o prueba un ejemplo | |
+
+## Qué analiza
+
+| Bloque | Qué mira |
+|---|---|
+| **Autenticación** | Resultados de SPF, DKIM y DMARC de `Authentication-Results`, explicados en lenguaje llano. |
+| **Remitente** | From, Reply-To y Return-Path; nombres visibles engañosos («PayPal» desde otro dominio), dominios parecidos a marcas, **homógrafos** (letras cirílicas o griegas que parecen latinas, punycode) y cuentas gratuitas que se hacen pasar por empresas. |
+| **Ruta** | Línea temporal de los saltos `Received` (servidor, IP, protocolo y retraso entre saltos), con avisos de fechas incoherentes. |
+| **Enlaces** | Análisis estático: texto que muestra un dominio y lleva a otro, IP en lugar de dominio, `@` en la URL, acortadores, TLD de riesgo, `http` sin cifrar, formularios e imágenes remotas. **Nunca se abren.** |
+| **Adjuntos** | Nombre, tipo, tamaño y **SHA-256**; extensiones peligrosas y doble extensión (`factura.pdf.exe`), macros de Office, tipo real según los *magic bytes* distinto del declarado y contenido de los ZIP (sin descomprimir). **Nunca se ejecutan.** |
+
+Cada señal suma puntos (por ejemplo, adjunto ejecutable +30, DMARC falla +25, enlace
+engañoso +20). Con 30 o más el correo es **sospechoso** y con 60 o más, **probable phishing**.
+
+El informe se puede **exportar** a JSON, a un HTML autónomo (sin scripts y con su propia CSP)
+o imprimir / guardar como PDF.
+
+## Cómo se usa
+
+1. Abre la [web](https://zapermaster.github.io/PhishLens/).
+2. Consigue el `.eml` del correo:
+   - **Gmail**: abre el correo → ⋮ → *Descargar mensaje*.
+   - **Outlook (web)**: ⋯ → *Guardar como* / *Descargar*.
+   - **Thunderbird**: *Archivo* → *Guardar como* → *Archivo*.
+   - También puedes copiar el *código fuente* / *mostrar original* y pegarlo en el cuadro de texto.
+3. Arrástralo a la página (o haz clic para elegirlo). El veredicto aparece al momento.
+
+### Ejecutarlo en local
+
+Necesitas [Node.js](https://nodejs.org/) 22.12 o superior.
+
+```powershell
+git clone https://github.com/ZaperMaster/PhishLens.git
+cd PhishLens
+npm install
+npm run dev
+```
+
+Abre la dirección que muestra Vite (normalmente <http://localhost:5173/PhishLens/>).
+Para generar la versión de producción: `npm run build` (queda en `dist/`).
+
+## Tests
+
+```powershell
+npm test            # 123 tests con Vitest
+npm run typecheck   # comprobación de tipos de TypeScript
+```
+
+Hay tests del parser (MIME, codificaciones, cabeceras plegadas, `Received`), de cada
+analizador, de la puntuación, de los 5 correos de ejemplo con su veredicto esperado, de la
+validación de entradas y de la exportación (incluido un correo hostil con `<script>`,
+`onerror` y enlaces `javascript:` que debe acabar como texto). El workflow de
+[CI](.github/workflows/ci.yml) los ejecuta en cada push junto con el build.
+
+## Seguridad
+
+El correo se trata como **contenido hostil**:
+
+- Nada del correo se inserta con `innerHTML`: toda la interfaz se construye con
+  `textContent`, y los enlaces se muestran como texto, nunca como `<a>`.
+- **CSP estricta** en la web publicada: `default-src 'none'`, sin scripts en línea,
+  `connect-src 'none'` (la página no puede enviar nada a ningún sitio) y **Trusted Types**
+  (`require-trusted-types-for 'script'`), que hace que el navegador bloquee cualquier uso de
+  `innerHTML` aunque se colara en el código.
+- Límites de tamaño a la entrada (25 MB por archivo) y recortes en listas y textos largos.
+- Sin dependencias en tiempo de ejecución: solo TypeScript, Vite y Vitest para desarrollar.
+- En el repositorio: CodeQL, Dependabot, escaneo de secretos con *push protection* y
+  `npm audit` en el CI.
+
+## Estructura
+
+```
+src/
+├── parser/      # lectura del .eml: cabeceras, MIME, codificaciones, Received
+├── analyzers/   # auth, sender, route, links, attachments → informe
+├── scoring/     # reglas, pesos y veredicto
+├── data/        # marcas, proveedores gratuitos, acortadores, extensiones...
+├── export/      # JSON y HTML autónomo
+├── ui/          # interfaz (sin innerHTML)
+└── utils/       # dominios, homógrafos y HTML a texto
+samples/         # 5 correos de ejemplo con empresas y dominios ficticios
+tests/           # tests de Vitest
+```
+
+## Limitaciones y mejoras futuras
+
+PhishLens es una ayuda, no una garantía: ante la duda, contacta con la empresa por un canal
+que ya conozcas. Lo que todavía no hace:
+
+- **Verificar criptográficamente DKIM**: ahora se confía en el `Authentication-Results`
+  que escribió tu servidor de correo. Verificarlo de verdad necesita consultar la clave
+  pública en DNS, y la página no hace peticiones de red a propósito.
+- **Detectar dominios registrados hace poco** (WHOIS/RDAP), que es una señal muy fiable de
+  phishing, pero también requiere red.
+- Consultar listas de reputación de URLs y de hashes de adjuntos (VirusTotal, URLhaus...).
+- Analizar el contenido de documentos PDF y de Office más allá de la extensión y las macros.
+- Abrir archivos `.msg` de Outlook.
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Alejandro Zapata
