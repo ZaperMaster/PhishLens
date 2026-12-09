@@ -73,8 +73,8 @@ describe('extracción', () => {
       <form action="https://roba.test/post"></form>
       <img src="https://rastreo.test/pixel.gif">`);
     expect(scan.anchors).toEqual([
-      { href: 'https://destino.test/?a=1&b=2', text: 'Ir a ejemplo.test' },
-      { href: 'https://img.test', text: '[imagen]' },
+      { href: 'https://destino.test/?a=1&b=2', text: 'Ir a ejemplo.test', hidden: false },
+      { href: 'https://img.test', text: '[imagen]', hidden: false },
     ]);
     expect(scan.forms).toEqual(['https://roba.test/post']);
     expect(scan.remoteImages).toEqual(['https://rastreo.test/pixel.gif']);
@@ -92,5 +92,43 @@ describe('linksAnalyzer', () => {
     expect(rules).toContain('links.form');
     expect(out.data.links).toHaveLength(2);
     expect(out.data.forms).toBe(1);
+  });
+});
+
+describe('enlaces: nuevas comprobaciones', () => {
+  it('texto engañoso que muestra un dominio .com', () => {
+    expect(rulesOf('https://pagos-falsos.test/', 'www.nubiacloud.com')).toContain('links.text-mismatch');
+  });
+
+  it('texto con forma de dirección de correo que abre una web', () => {
+    const r = analyzeUrl('https://pagos-falsos.test/', 'ana.lopez@correo.test');
+    expect(r.issues.find((i) => i.rule === 'links.text-mismatch')?.message).toContain('dirección de correo');
+  });
+
+  it('hosting gratuito, mensajería y TLD inexistente', () => {
+    expect(rulesOf('https://storage.googleapis.com/bucket/index.html')).toContain('links.free-hosting');
+    expect(rulesOf('https://wa.me/34600000000')).toContain('links.off-channel');
+    expect(rulesOf('https://pagos.bft/login')).toContain('domain.invalid-tld');
+  });
+
+  it('analiza imágenes, enlaces ocultos y URLs con tu dirección', async () => {
+    const html = [
+      '<p>Hola</p>',
+      '<img src="https://i.imgur.com/abc.png">',
+      '<a href="https://rastreo.test/x" style="display:none">.</a>',
+      '<img src="https://rastreo.test/p.gif?e=ana.lopez22%40correo.test">',
+    ].join('');
+    const out = await linksAnalyzer.run(email(['To: ana.lopez22@correo.test'], html, 'text/html; charset=utf-8'));
+    const rules = out.findings.map((f) => f.rule);
+    expect(rules).toEqual(expect.arrayContaining(['links.free-hosting', 'links.hidden', 'links.personalized']));
+    expect(out.data.links.some((l) => l.source === 'imagen')).toBe(true);
+  });
+
+  it('agrupa avisos repetidos del mismo enlace', async () => {
+    const html = [1, 2, 3].map((n) => `<a href="https://storage.googleapis.com/b/${n}.html">Ver</a>`).join('');
+    const out = await linksAnalyzer.run(email([], html, 'text/html; charset=utf-8'));
+    const hosting = out.findings.filter((f) => f.rule === 'links.free-hosting');
+    expect(hosting).toHaveLength(1);
+    expect(hosting[0]?.message).toContain('(3 enlaces)');
   });
 });

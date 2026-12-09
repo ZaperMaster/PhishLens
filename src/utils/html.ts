@@ -54,6 +54,32 @@ export function parseAttributes(source: string): Record<string, string> {
 export interface HtmlAnchor {
   href: string;
   text: string;
+  /** El propio <a> está oculto con estilos (display:none, font-size:0...). */
+  hidden: boolean;
+}
+
+const HIDDEN_STYLE = /display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?![.\d]*[1-9])|max-height\s*:\s*0(?![.\d]*[1-9])|opacity\s*:\s*0(?![.\d]*[1-9])/i;
+
+/** Caracteres que no se ven: anchos cero, guion blando, marcas de dirección, etiquetas Unicode. */
+export const INVISIBLE_CHARS = /[­͏؜ᅟᅠ឴឵᠎​-‏‪-‮⁠-⁤⁦-⁩ㅤ﻿ﾠ]|\udb40[\udc00-\udc7f]/g;
+
+/**
+ * Texto que el HTML esconde con estilos (display:none, tamaño 0, opacidad 0...).
+ * Los spammers meten ahí párrafos de relleno para engañar a los filtros.
+ */
+export function hiddenText(html: string): string {
+  const clean = removeInvisible(html);
+  const parts: string[] = [];
+  const re = /<(div|span|p|td|table|font|center)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi;
+  for (const m of clean.matchAll(re)) {
+    if (isHiddenByAttributes(parseAttributes(m[2] ?? ''))) parts.push(htmlToText(m[3] ?? ''));
+  }
+  return parts.join(' ').replace(INVISIBLE_CHARS, '').replace(/\s+/g, ' ').trim();
+}
+
+/** ¿Los atributos de una etiqueta la ocultan? */
+export function isHiddenByAttributes(attrs: Record<string, string>): boolean {
+  return 'hidden' in attrs || HIDDEN_STYLE.test(attrs.style ?? '');
 }
 
 export interface HtmlScan {
@@ -69,15 +95,19 @@ export function scanHtml(html: string): HtmlScan {
   const clean = removeInvisible(html);
   const anchors: HtmlAnchor[] = [];
   for (const m of clean.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)) {
-    const href = parseAttributes(m[1] ?? '').href;
+    const attrs = parseAttributes(m[1] ?? '');
+    const href = attrs.href;
     if (href === undefined) continue;
-    let text = htmlToText(m[2] ?? '').replace(/\s+/g, ' ');
-    if (!text && /<img\b/i.test(m[2] ?? '')) text = '[imagen]';
-    anchors.push({ href, text });
+    // Quita también los caracteres invisibles (espacio de ancho cero, guion blando...)
+    let text = htmlToText(m[2] ?? '')
+      .replace(INVISIBLE_CHARS, '')
+      .replace(/\s+/g, ' ');
+    if (!text.trim() && /<img\b/i.test(m[2] ?? '')) text = '[imagen]';
+    anchors.push({ href, text, hidden: isHiddenByAttributes(attrs) });
   }
   for (const m of clean.matchAll(/<area\b([^>]*)>/gi)) {
     const attrs = parseAttributes(m[1] ?? '');
-    if (attrs.href) anchors.push({ href: attrs.href, text: attrs.alt ?? '' });
+    if (attrs.href) anchors.push({ href: attrs.href, text: attrs.alt ?? '', hidden: false });
   }
   const forms = [...clean.matchAll(/<form\b([^>]*)>/gi)].map((m) => parseAttributes(m[1] ?? '').action ?? '');
   const remoteImages: string[] = [];

@@ -1,12 +1,16 @@
-import { DANGEROUS_EXTENSIONS, DECOY_EXTENSIONS, RISKY_TLDS, URL_SHORTENERS } from '../data/lists';
+import { DANGEROUS_EXTENSIONS, DECOY_EXTENSIONS, FREE_HOSTING, OFF_CHANNEL_HOSTS, RISKY_TLDS, URL_SHORTENERS } from '../data/lists';
+import { firstAddress } from '../parser/address';
+import { getHeader } from '../parser/headers';
 import type { RuleId } from '../scoring/rules';
 import {
   brandOfDomain,
   findLookalike,
+  hasValidTld,
   homographReason,
   isIdn,
   isIp,
   isIpv4,
+  matchHostList,
   registrableDomain,
   toUnicodeHost,
   topLevelDomain,
@@ -24,7 +28,9 @@ export interface LinkInfo {
   href: string;
   /** Texto visible del enlace (vacío en los enlaces de texto plano). */
   text: string;
-  source: 'html' | 'texto' | 'formulario';
+  source: 'html' | 'texto' | 'formulario' | 'imagen';
+  /** Enlace oculto con estilos (el usuario no lo ve). */
+  hidden?: boolean;
   scheme: string | null;
   host: string | null;
   /** Host en Unicode (para ver los homógrafos tal cual se muestran). */
@@ -43,7 +49,12 @@ export interface LinksData {
 export const MAX_LINKS = 500;
 const DANGEROUS_SCHEMES = new Set(['javascript', 'data', 'vbscript', 'file']);
 const NON_WEB_SCHEMES = new Set(['mailto', 'tel', 'sms', 'cid', 'callto']);
-const NOT_A_TLD = new Set([...DECOY_EXTENSIONS, ...DANGEROUS_EXTENSIONS, 'php', 'asp', 'aspx', 'jsp']);
+// ".com" también es una extensión ejecutable de MS-DOS, pero en un texto visible casi
+// siempre es un dominio: si se trata como extensión, «paypal.com» nunca se compararía.
+const NOT_A_TLD = new Set(
+  [...DECOY_EXTENSIONS, ...DANGEROUS_EXTENSIONS, 'php', 'asp', 'aspx', 'jsp'].filter((e) => e !== 'com'),
+);
+const EMAIL_TEXT = /^\s*[^\s@]+\s*@\s*[^\s@]+\.[^\s@]+\s*$/;
 
 const TEXT_URL = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
 const DOMAIN_IN_TEXT = /(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^\s@/]+@)?((?:[\p{L}\p{N}-]+\.)+([\p{L}]{2,}))\b/iu;
@@ -135,6 +146,19 @@ export function analyzeUrl(rawHref: string, text = ''): Omit<LinkInfo, 'source' 
     if (URL_SHORTENERS.has(host) || URL_SHORTENERS.has(reg)) {
       issues.push({ rule: 'links.shortener', message: `${host} es un acortador: no se ve a dónde lleva realmente.` });
     }
+    if (!hasValidTld(host)) {
+      issues.push({ rule: 'domain.invalid-tld', message: `«.${topLevelDomain(host)}» no es un dominio de primer nivel real.` });
+    }
+    const hosting = matchHostList(host, FREE_HOSTING);
+    if (hosting) {
+      issues.push({
+        rule: 'links.free-hosting',
+        message: `Alojamiento gratuito${hosting !== host ? ` (${hosting})` : ''}: cualquiera puede colgar ahí una página, aunque el dominio parezca de confianza.`,
+      });
+    }
+    if (matchHostList(host, OFF_CHANNEL_HOSTS)) {
+      issues.push({ rule: 'links.off-channel', message: `Abre un chat (${host}) para seguir la conversación fuera del correo, donde no hay filtros.` });
+    }
     const tld = topLevelDomain(host);
     if (RISKY_TLDS.has(tld)) {
       issues.push({ rule: 'links.risky-tld', message: `El dominio usa el TLD «.${tld}», muy frecuente en campañas de phishing.` });
@@ -150,7 +174,9 @@ export function analyzeUrl(rawHref: string, text = ''): Omit<LinkInfo, 'source' 
     if (shownReg !== reg && !sameBrand) {
       issues.push({
         rule: 'links.text-mismatch',
-        message: `El texto muestra «${shown}», pero el enlace lleva a «${toUnicodeHost(host)}».`,
+        message: EMAIL_TEXT.test(text)
+          ? `El texto parece una dirección de correo («${text.trim()}»), pero al pulsarlo abre la web «${toUnicodeHost(host)}».`
+          : `El texto muestra «${shown}», pero el enlace lleva a «${toUnicodeHost(host)}».`,
       });
     }
   }
@@ -163,7 +189,7 @@ export const linksAnalyzer = defineAnalyzer({
   id: 'links',
   title: 'Enlaces',
   run(email) {
-    const raw: { href: string; text: string; source: LinkInfo['source'] }[] = [];
+    const raw: { href: string; text: string; source: LinkInfo['source']; hidden?: boolean }[] = [];
     let remoteImages = 0;
     let forms = 0;
 
@@ -171,6 +197,9 @@ export const linksAnalyzer = defineAnalyzer({
       const scan = scanHtml(html);
       for (const a of scan.anchors) raw.push({ ...a, source: 'html' });
       for (const action of scan.forms) if (action) raw.push({ href: action, text: '', source: 'formulario' });
+      // Las URL de las imágenes también se analizan: los píxeles de seguimiento
+      // suelen ir a IPs camufladas o a los mismos alojamientos que el phishing.
+      for (const src of scan.remoteImages) raw.push({ href: src.startsWith('//') ? `https:${src}` : src, text: '', source: 'imagen' });
       forms += scan.forms.length;
       remoteImages += scan.remoteImages.length;
     }
@@ -190,16 +219,44 @@ export const linksAnalyzer = defineAnalyzer({
       ...analyzeUrl(l.href, l.text),
       text: l.text,
       source: l.source,
+      ...(l.hidden ? { hidden: true } : {}),
     }));
 
     const findings: Finding[] = [];
+    // Muchos correos repiten el mismo enlace: se agrupan los avisos idénticos
+    const grouped = new Map<string, { rule: RuleId; message: string; count: number }>();
     for (const link of links) {
+      const prefix = link.source === 'imagen' ? `Imagen de ${link.hostUnicode ?? link.href}` : (link.hostUnicode ?? link.href);
       for (const issue of link.issues) {
         if (issue.rule === 'links.http') continue; // se resume abajo
-        findings.push({ rule: issue.rule, message: `${link.hostUnicode ?? link.href}: ${issue.message}` });
+        const message = `${prefix}: ${issue.message}`;
+        const entry = grouped.get(`${issue.rule}|${message}`);
+        if (entry) entry.count++;
+        else grouped.set(`${issue.rule}|${message}`, { rule: issue.rule, message, count: 1 });
       }
     }
-    const httpCount = links.filter((l) => l.scheme === 'http').length;
+    for (const { rule, message, count } of grouped.values()) {
+      findings.push({ rule, message: count > 1 ? `${message} (${count} enlaces)` : message });
+    }
+    const hidden = links.filter((l) => l.hidden && l.scheme !== null && !NON_WEB_SCHEMES.has(l.scheme));
+    if (hidden.length) {
+      findings.push({
+        rule: 'links.hidden',
+        message: `${hidden.length} enlace(s) ocultos con estilos (display:none, tamaño 0...): no los ves, pero están ahí para engañar a los filtros o rastrearte.`,
+      });
+    }
+    const recipient = firstAddress(getHeader(email.headers, 'to')?.raw)?.address?.toLowerCase();
+    if (recipient) {
+      const variants = [recipient, encodeURIComponent(recipient).toLowerCase()];
+      const tracked = links.filter((l) => variants.some((v) => l.href.toLowerCase().includes(v)));
+      if (tracked.length) {
+        findings.push({
+          rule: 'links.personalized',
+          message: `${tracked.length} enlace(s) o imagen(es) llevan tu dirección (${recipient}) en la URL: al abrirlos confirmas que tu correo existe y lo lees.`,
+        });
+      }
+    }
+    const httpCount = links.filter((l) => l.scheme === 'http' && l.source !== 'imagen').length;
     if (httpCount) findings.push({ rule: 'links.http', message: `${httpCount} enlace(s) sin HTTPS.` });
     if (forms) {
       findings.push({ rule: 'links.form', message: 'El HTML incluye un formulario: los correos legítimos casi nunca piden datos así.' });

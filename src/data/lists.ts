@@ -69,3 +69,23 @@ export const EXTENSION_MIME: Record<string, string[]> = {
 
 /** Tipos MIME genéricos que no permiten sacar conclusiones. */
 export const GENERIC_MIME = new Set(['application/octet-stream', 'application/x-download', 'application/download', 'binary/octet-stream']);
+
+/**
+ * Alojamientos gratuitos o de almacenamiento donde cualquiera puede publicar una
+ * página. Los usan mucho para colgar formularios de phishing con un dominio
+ * "de confianza" (p. ej. storage.googleapis.com). Se compara el host o su sufijo.
+ */
+export const FREE_HOSTING = [
+  'storage.googleapis.com', 'storage.cloud.google.com', 'firebasestorage.googleapis.com', 'web.app', 'firebaseapp.com',
+  'sites.google.com', 'forms.gle', 'script.google.com', 'blob.core.windows.net', 'web.core.windows.net',
+  'azurewebsites.net', 'r2.dev', 'pages.dev', 'workers.dev', 'trycloudflare.com', 'netlify.app', 'vercel.app',
+  'github.io', 'gitlab.io', 'glitch.me', 'replit.app', 'repl.co', 'onrender.com', 'herokuapp.com', 'fly.dev',
+  '000webhostapp.com', 'weebly.com', 'wixsite.com', 'blogspot.com', 'wordpress.com', 'webflow.io', 'framer.app',
+  'carrd.co', 'jimdosite.com', 'square.site', 'mystrikingly.com', 'yolasite.com', 's3.amazonaws.com',
+  'amplifyapp.com', 'ipfs.io', 'dweb.link', 'cloudflare-ipfs.com', 'ngrok.io', 'ngrok-free.app', 'ngrok.app',
+  'i.imgur.com', 'imgur.com', 'ibb.co', 'i.ibb.co', 'postimg.cc', 'dropboxusercontent.com', 'qrco.de',
+  'notion.site', 'canva.site', 'typedream.app', 'surge.sh', 'tiiny.site',
+];
+
+/** Hosts de mensajería a los que te desvían para seguir la estafa fuera del correo. */
+export const OFF_CHANNEL_HOSTS = ['wa.me', 'api.whatsapp.com', 'chat.whatsapp.com', 't.me', 'telegram.me', 'telegram.dog', 'signal.me'];
