@@ -5,6 +5,7 @@
 import type { AnalyzerId, Report, ReportFinding } from '../analyzers';
 import type { AttachmentInfo } from '../analyzers/attachments';
 import type { AuthCheck } from '../analyzers/auth';
+import { iocsToText, type Iocs } from '../analyzers/iocs';
 import type { LinkInfo } from '../analyzers/links';
 import { formatDuration } from '../analyzers/route';
 import type { Address, ParsedEmail } from '../parser';
@@ -261,6 +262,9 @@ function renderLink(link: LinkInfo): HTMLElement {
     link.hostUnicode && link.hostUnicode !== link.host
       ? el('div', 'link__row', el('span', { class: 'link__label', text: 'Se ve como' }), code(link.hostUnicode))
       : null,
+    link.finalUrl
+      ? el('div', 'link__row', el('span', { class: 'link__label', text: 'Destino final' }), code(link.finalUrl))
+      : null,
     el('div', 'link__row', el('span', { class: 'link__label', text: 'Origen' }), el('span', {}, chip(sourceLabel, 'neutral'))),
     risky
       ? el('ul', 'link__issues', ...link.issues.map((i) => el('li', { text: `⚠️ ${i.message}` })))
@@ -288,11 +292,11 @@ function renderLinks(report: Report, findings: ReportFinding[]): HTMLElement {
   return card(title, note, list, extra, findingsList(findings));
 }
 
-function copyButton(value: string): HTMLButtonElement {
+function copyButton(value: string, label = 'Copiar el SHA-256'): HTMLButtonElement {
   const button = el('button', {
     class: 'btn btn--ghost btn--small',
     text: 'Copiar',
-    attrs: { type: 'button', 'aria-label': 'Copiar el SHA-256' },
+    attrs: { type: 'button', 'aria-label': label },
   });
   button.addEventListener('click', () => {
     navigator.clipboard.writeText(value).then(
@@ -350,6 +354,75 @@ function renderBody(email: ParsedEmail): HTMLElement | null {
   );
 }
 
+/* ---------- Indicadores (IOC) ---------- */
+
+const HEX64 = /^[0-9a-f]{64}$/i;
+const DOMAIN = /^[a-z0-9.-]+\.[a-z0-9-]{2,}$/i;
+
+/** Enlaces de consulta manual. Solo dominios, IP y hashes: nunca URL completas, que pueden llevar tu dirección. */
+export function lookupLinks(kind: 'domain' | 'ip' | 'sha256', value: string): { name: string; url: string }[] {
+  const v = encodeURIComponent(value);
+  if (kind === 'sha256') return HEX64.test(value) ? [{ name: 'VirusTotal', url: `https://www.virustotal.com/gui/file/${v}` }] : [];
+  if (kind === 'ip') {
+    return [
+      { name: 'VirusTotal', url: `https://www.virustotal.com/gui/ip-address/${v}` },
+      { name: 'AbuseIPDB', url: `https://www.abuseipdb.com/check/${v}` },
+    ];
+  }
+  if (!DOMAIN.test(value)) return [];
+  return [
+    { name: 'VirusTotal', url: `https://www.virustotal.com/gui/domain/${v}` },
+    { name: 'urlscan', url: `https://urlscan.io/domain/${v}` },
+  ];
+}
+
+function iocGroup(title: string, values: string[], kind?: 'domain' | 'ip' | 'sha256'): HTMLElement | null {
+  if (values.length === 0) return null;
+  return el(
+    'div',
+    'ioc-group',
+    el('h3', {}, `${title} (${values.length}) `, copyButton(values.join('\n'), `Copiar ${title.toLowerCase()}`)),
+    el(
+      'ul',
+      'ioc-list',
+      ...values.map((v) =>
+        el(
+          'li',
+          {},
+          code(v),
+          ...(kind
+            ? lookupLinks(kind, v).map((l) =>
+                el('a', {
+                  class: 'ioc-lookup',
+                  text: l.name,
+                  attrs: { href: l.url, target: '_blank', rel: 'noopener noreferrer', title: `Buscar ${v} en ${l.name}` },
+                }),
+              )
+            : []),
+        ),
+      ),
+    ),
+  );
+}
+
+function renderIocs(iocs: Iocs): HTMLElement {
+  const total = iocs.emails.length + iocs.domains.length + iocs.ips.length + iocs.urls.length + iocs.sha256.length;
+  if (total === 0) return card('Indicadores (IOC)', el('p', { class: 'muted', text: 'No hay indicadores que extraer.' }));
+  return card(
+    'Indicadores (IOC)',
+    el('p', 'muted small', 'Datos del correo para bloquearlos o buscarlos en otras herramientas. ', copyButton(iocsToText(iocs), 'Copiar todos los indicadores')),
+    el('p', {
+      class: 'muted small',
+      text: 'Los botones de VirusTotal, urlscan y AbuseIPDB abren su web y le envían ese valor (solo dominios, IP y hashes, nunca URL completas). Nada se consulta si no pulsas.',
+    }),
+    iocGroup('Dominios', iocs.domains, 'domain'),
+    iocGroup('IP', iocs.ips, 'ip'),
+    iocGroup('Direcciones de correo', iocs.emails),
+    iocGroup('URL (no las abras)', iocs.urls),
+    iocGroup('SHA-256 de adjuntos', iocs.sha256, 'sha256'),
+  );
+}
+
 const RENDERERS: Record<AnalyzerId, (r: Report, f: ReportFinding[]) => HTMLElement> = {
   auth: renderAuth,
   sender: renderSender,
@@ -377,6 +450,7 @@ export function renderReport(report: Report, email: ParsedEmail, toolbar?: HTMLE
   for (const id of Object.keys(RENDERERS) as AnalyzerId[]) {
     fragment.append(RENDERERS[id](report, report.findings.filter((f) => f.analyzer === id)));
   }
+  fragment.append(renderIocs(report.iocs));
   const body = renderBody(email);
   if (body) fragment.append(body);
   return fragment;

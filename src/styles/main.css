@@ -852,6 +852,39 @@ td {
   align-items: flex-start;
 }
 
+/* Indicadores (IOC) */
+
+.ioc-group h3 {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 1rem 0 0.4rem;
+  font-size: 1rem;
+}
+
+.ioc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 18rem;
+  overflow: auto;
+}
+
+.ioc-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  align-items: baseline;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.ioc-lookup {
+  font-size: 0.85rem;
+  color: var(--primary);
+}
+
 /* Cuerpo del correo */
 
 .body-text {
@@ -930,6 +963,8 @@ td {
   .status,
   .report__toolbar,
   .hash .btn,
+  .ioc-group .btn,
+  .ioc-lookup,
   .footer {
     display: none !important;
   }

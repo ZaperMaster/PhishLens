@@ -129,7 +129,7 @@ export function reportToHtml(report: Report): string {
   const linksHtml = table(
     ['Destino real (no se abre)', 'Texto visible', 'Origen', 'Problemas'],
     links.links.map((l) => [
-      `<code>${t(l.href)}</code>${l.hostUnicode && l.hostUnicode !== l.host ? `<br><span class="small">Se ve como <code>${t(l.hostUnicode)}</code></span>` : ''}`,
+      `<code>${t(l.href)}</code>${l.hostUnicode && l.hostUnicode !== l.host ? `<br><span class="small">Se ve como <code>${t(l.hostUnicode)}</code></span>` : ''}${l.finalUrl ? `<br><span class="small">Destino final <code>${t(l.finalUrl)}</code></span>` : ''}`,
       t(l.text || '—'),
       LINK_SOURCE[l.source],
       l.issues.length ? l.issues.map((i) => `⚠️ ${t(i.message)}`).join('<br>') : '—',
@@ -145,6 +145,19 @@ export function reportToHtml(report: Report): string {
       `<span class="mono">${t(a.sha256)}</span>`,
       a.issues.length ? a.issues.map((i) => `⚠️ ${t(i.message)}`).join('<br>') : '—',
     ]),
+  );
+
+  const iocs = report.iocs;
+  const iocRows: [string, string[]][] = [
+    ['Dominios', iocs.domains],
+    ['IP', iocs.ips],
+    ['Direcciones de correo', iocs.emails],
+    ['URL (no las abras)', iocs.urls],
+    ['SHA-256 de adjuntos', iocs.sha256],
+  ];
+  const iocsHtml = table(
+    ['Tipo', 'Valores'],
+    iocRows.filter(([, v]) => v.length).map(([k, v]) => [k, v.map((x) => `<code>${t(x)}</code>`).join('<br>')]),
   );
 
   const warnings = report.warnings.length
@@ -194,6 +207,8 @@ ${findingsHtml(byAnalyzer('links'))}
 <h2>${t(s.attachments.title)}</h2>
 ${attachmentsHtml}
 ${findingsHtml(byAnalyzer('attachments'))}
+<h2>Indicadores (IOC)</h2>
+${iocsHtml}
 <footer class="muted small">PhishLens · https://zapermaster.github.io/PhishLens/ · Es una ayuda, no una garantía: ante la duda, contacta con la empresa por un canal que ya conozcas.</footer>
 </body>
 </html>

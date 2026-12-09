@@ -6,6 +6,7 @@ import { computeScore, type ScoreResult } from '../scoring/score';
 import { attachmentsAnalyzer } from './attachments';
 import { authAnalyzer } from './auth';
 import { contentAnalyzer } from './content';
+import { extractIocs, type Iocs } from './iocs';
 import { linksAnalyzer } from './links';
 import { routeAnalyzer } from './route';
 import { senderAnalyzer } from './sender';
@@ -42,6 +43,8 @@ export interface Report {
   score: ScoreResult;
   findings: ReportFinding[];
   sections: Sections;
+  /** Indicadores (IOC) para copiar a otras herramientas. */
+  iocs: Iocs;
   warnings: string[];
 }
 
@@ -73,6 +76,7 @@ export async function analyzeEmail(email: ParsedEmail): Promise<Report> {
       findings.push({ ...finding, analyzer: analyzer.id, kind: rule.kind, weight: rule.weight });
     }
   }
+  const recipient = firstAddress(getHeader(email.headers, 'to')?.raw)?.address;
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
@@ -80,6 +84,7 @@ export async function analyzeEmail(email: ParsedEmail): Promise<Report> {
     score: computeScore(findings),
     findings,
     sections: sections as Sections,
+    iocs: extractIocs(sections as Sections, recipient),
     warnings: email.warnings,
   };
 }
