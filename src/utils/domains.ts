@@ -1,5 +1,6 @@
 import { BRANDS, type Brand } from '../data/brands';
 import { MULTI_LEVEL_SUFFIXES } from '../data/lists';
+import { RESERVED_TLDS, VALID_TLDS } from '../data/tlds';
 
 // ---------------------------------------------------------------------------
 // Punycode (RFC 3492): convierte xn--... a Unicode para ver el dominio real
@@ -108,6 +109,42 @@ export function registrableDomain(host: string): string {
   if (labels.length <= 2) return labels.join('.');
   const n = MULTI_LEVEL_SUFFIXES.has(labels.slice(-2).join('.')) ? 3 : 2;
   return labels.slice(-n).join('.');
+}
+
+/** ¿El host es uno de la lista o un subdominio suyo? Devuelve la entrada que coincide. */
+export function matchHostList(host: string, list: readonly string[]): string | null {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  return list.find((d) => h === d || h.endsWith(`.${d}`)) ?? null;
+}
+
+/** ¿La terminación del dominio existe (lista de IANA o reservada para pruebas)? */
+export function hasValidTld(host: string): boolean {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  if (!h.includes('.') || isIp(h)) return true;
+  const tld = topLevelDomain(h);
+  if (/[^\x00-\x7f]/.test(tld)) return true; // TLD internacionalizado en Unicode: no se comprueba
+  return VALID_TLDS.has(tld) || RESERVED_TLDS.has(tld);
+}
+
+/**
+ * Motivo por el que un dominio parece generado al azar, o null:
+ * etiquetas repetidas ("x7k.x7k.x7k.us"), letras y números mezclados ("kd47rw")
+ * o una ristra de consonantes ("qzvkt").
+ */
+export function randomDomainReason(host: string): string | null {
+  const labels = host.toLowerCase().replace(/\.$/, '').split('.');
+  const names = labels.slice(0, -1);
+  const counts = new Map<string, number>();
+  for (const l of names) counts.set(l, (counts.get(l) ?? 0) + 1);
+  const repeated = [...counts].find(([, n]) => n >= 2);
+  if (repeated) return `repite la etiqueta «${repeated[0]}» ${repeated[1]} veces`;
+  const main = registrableDomain(host).split('.')[0] ?? '';
+  if (/^[a-z0-9]{5,12}$/.test(main)) {
+    const digits = main.replace(/\D/g, '').length;
+    if (digits >= 2 && main.length - digits >= 2 && /\d[a-z]/.test(main)) return `«${main}» mezcla letras y números al azar`;
+    if (digits === 0 && !/[aeiouy]/.test(main)) return `«${main}» es una ristra de consonantes`;
+  }
+  return null;
 }
 
 export function topLevelDomain(host: string): string {

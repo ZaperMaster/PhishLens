@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   findLookalike,
+  hasValidTld,
+  randomDomainReason,
   homographReason,
   isIdn,
   levenshtein,
@@ -69,5 +71,21 @@ describe('findLookalike', () => {
     expect(findLookalike('login.microsoftonline.com')).toBeNull();
     expect(findLookalike('ejemplo.org')).toBeNull();
     expect(findLookalike('10.0.0.1')).toBeNull();
+  });
+});
+
+describe('TLD y dominios al azar', () => {
+  it('reconoce TLD reales, reservados e inventados', () => {
+    expect(hasValidTld('correo.com')).toBe(true);
+    expect(hasValidTld('ejemplo.test')).toBe(true);
+    expect(hasValidTld('qzvkt.bft')).toBe(false);
+  });
+
+  it('detecta dominios generados al azar sin marcar los normales', () => {
+    expect(randomDomainReason('x7k.x7k.x7k.us')).toContain('repite');
+    expect(randomDomainReason('kd47rw.us')).toContain('mezcla');
+    expect(randomDomainReason('qzvkt.bft')).toContain('consonantes');
+    expect(randomDomainReason('bancoaurora.example')).toBeNull();
+    expect(randomDomainReason('web2print.com')).toBeNull();
   });
 });
