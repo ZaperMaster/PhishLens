@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tipos, tests y build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Comprobar tipos
+        run: npm run typecheck
+
+      - name: Ejecutar tests
+        run: npm test
+
+      - name: Compilar
+        run: npm run build
+
+      - name: Comprobar que el build lleva la CSP estricta
+        run: |
+          grep -q 'http-equiv="Content-Security-Policy"' dist/index.html
+          grep -q 'default-src &#39;none&#39;' dist/index.html
+          grep -q 'require-trusted-types-for' dist/index.html
+          grep -q 'connect-src &#39;none&#39;' dist/index.html
+          if grep -qi '<script>' dist/index.html; then echo "Hay scripts en línea en dist/index.html"; exit 1; fi
+
+      - name: Auditar dependencias
+        run: npm audit --audit-level=high
