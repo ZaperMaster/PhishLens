@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Analiza correos .eml sospechosos de phishing directamente en tu navegador. Tu correo nunca sale de tu equipo." />
+    <meta name="color-scheme" content="light dark" />
+    <title>PhishLens · Analizador de correos sospechosos</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Saltar al contenido</a>
+    <header class="topbar">
+      <div class="container topbar__inner">
+        <a class="brand" href="./" aria-label="PhishLens, inicio">
+          <img src="/favicon.svg" alt="" width="32" height="32" />
+          <span>PhishLens</span>
+        </a>
+        <nav class="topbar__actions" aria-label="Opciones">
+          <a class="btn btn--ghost btn--small" href="https://github.com/ZaperMaster/PhishLens" rel="noopener noreferrer">GitHub</a>
+          <button id="theme-toggle" class="btn btn--ghost btn--icon" type="button" aria-label="Cambiar a modo oscuro">
+            <span aria-hidden="true">🌙</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main" class="container">
+      <section id="intro" class="intro">
+        <h1>¿Es phishing este correo?</h1>
+        <p class="intro__lead">
+          Arrastra un archivo <code>.eml</code> o pega sus cabeceras y PhishLens revisa la autenticación, el remitente,
+          la ruta, los enlaces y los adjuntos para darte un veredicto razonado.
+        </p>
+        <p class="privacy" role="note">
+          <span class="privacy__icon" aria-hidden="true">🔒</span>
+          <span>
+            <strong>Tu correo nunca sale de tu equipo.</strong> Todo el análisis se hace en tu navegador: no hay servidor,
+            no se sube nada, no se abren los enlaces ni los adjuntos y no se cargan las imágenes remotas.
+          </span>
+        </p>
+      </section>
+
+      <section id="input" class="input" aria-label="Correo a analizar">
+        <label id="drop-zone" class="drop-zone" for="file-input">
+          <input id="file-input" class="visually-hidden" type="file" accept=".eml,message/rfc822,text/plain" />
+          <span class="drop-zone__icon" aria-hidden="true">📥</span>
+          <span class="drop-zone__title">Arrastra aquí un archivo <code>.eml</code></span>
+          <span class="drop-zone__hint">o haz clic para elegirlo · máximo 25 MB</span>
+        </label>
+
+        <details class="paste">
+          <summary>O pega el correo o sus cabeceras en bruto</summary>
+          <label class="visually-hidden" for="paste-input">Correo o cabeceras en bruto</label>
+          <textarea
+            id="paste-input"
+            rows="10"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="Received: from ...&#10;Authentication-Results: ...&#10;From: ...&#10;Subject: ..."
+          ></textarea>
+          <button id="paste-analyze" class="btn btn--primary" type="button">Analizar texto</button>
+        </details>
+
+        <div class="samples">
+          <h2>Prueba con un ejemplo</h2>
+          <p class="samples__note">Correos inventados con empresas y dominios ficticios.</p>
+          <div id="samples" class="samples__grid"></div>
+        </div>
+      </section>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+
+      <section id="report" class="report" hidden aria-label="Informe"></section>
+    </main>
+
+    <footer class="footer">
+      <div class="container">
+        <p>
+          PhishLens · análisis 100 % local y estático. Es una ayuda, no una garantía: ante la duda, contacta con la
+          empresa por un canal que ya conozcas.
+        </p>
+        <p>Licencia MIT · <a href="https://github.com/ZaperMaster" rel="noopener noreferrer">ZaperMaster</a></p>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
