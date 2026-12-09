@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# Los correos de ejemplo se guardan byte a byte, sin tocar los finales de línea
+*.eml -text
