@@ -904,3 +904,59 @@ td {
     transition: none !important;
   }
 }
+
+/* ---------- Impresión / PDF ---------- */
+
+@media print {
+  :root,
+  :root[data-theme='dark'] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f1f3f8;
+    --border: #c9d0dd;
+    --text: #000000;
+    --muted: #444b5a;
+  }
+
+  .topbar,
+  .skip-link,
+  .intro,
+  .input,
+  .status,
+  .report__toolbar,
+  .hash .btn,
+  .footer {
+    display: none !important;
+  }
+
+  body {
+    font-size: 11pt;
+  }
+
+  .container {
+    width: 100%;
+  }
+
+  .card {
+    box-shadow: none;
+    break-inside: avoid-page;
+  }
+
+  .body-text {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .light {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .finding,
+  .reasons details,
+  .chip {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
