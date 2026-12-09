@@ -16,6 +16,8 @@ import {
   topLevelDomain,
 } from '../utils/domains';
 import { scanHtml } from '../utils/html';
+import { inspectAttachmentContent } from '../utils/attachment-content';
+import { extensionsOf, sniffType } from './attachments';
 import { defineAnalyzer, type Finding } from './types';
 
 export interface LinkIssue {
@@ -28,13 +30,15 @@ export interface LinkInfo {
   href: string;
   /** Texto visible del enlace (vacío en los enlaces de texto plano). */
   text: string;
-  source: 'html' | 'texto' | 'formulario' | 'imagen';
+  source: 'html' | 'texto' | 'formulario' | 'imagen' | 'adjunto';
   /** Enlace oculto con estilos (el usuario no lo ve). */
   hidden?: boolean;
   scheme: string | null;
   host: string | null;
   /** Host en Unicode (para ver los homógrafos tal cual se muestran). */
   hostUnicode: string | null;
+  /** Destino final si el enlace pasa por una redirección que lo deja ver. */
+  finalUrl?: string;
   issues: LinkIssue[];
 }
 
@@ -79,9 +83,87 @@ export function domainInText(text: string): string | null {
   return m[1]!.toLowerCase();
 }
 
+/**
+ * Redirectores abiertos de webs conocidas que se usan para que el enlace
+ * parezca de Google, YouTube, Facebook... y luego lleve a otra parte.
+ */
+const OPEN_REDIRECTS: [host: RegExp, path: RegExp, params: string[]][] = [
+  [/^(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?$/, /^\/url$/, ['q', 'url']],
+  [/^(www\.|m\.)?youtube\.com$/, /^\/redirect$/, ['q']],
+  [/^(l|lm)\.facebook\.com$/, /^\/l\.php$/, ['u']],
+  [/^l\.instagram\.com$/, /^\/?$/, ['u']],
+  [/^(www\.)?linkedin\.com$/, /^\/redir\/redirect/, ['url']],
+  [/^(www\.)?bing\.com$/, /^\/ck\/a$/, ['u']],
+  [/^(www\.)?baidu\.com$/, /^\/link$/, ['url']],
+  [/^away\.vk\.com$/, /^\/away\.php$/, ['to']],
+  [/^(www\.)?pinterest\.[a-z.]+$/, /^\/offsite/, ['url']],
+  [/^click\.snapchat\.com$/, /./, ['u', 'url']],
+];
+
+const looksLikeUrl = (v: string) => /^(https?:\/\/|www\.)/i.test(v.trim());
+
+/** Base64 (también la variante para URL) a texto, o null si no lo es. */
+function fromBase64(value: string): string | null {
+  try {
+    return atob(value.replace(/-/g, '+').replace(/_/g, '/'));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Si la URL es una redirección que deja ver el destino, lo devuelve.
+ * `abused` indica un redirector abierto de una web conocida (se penaliza);
+ * los envoltorios de seguridad como Safe Links solo se desenvuelven.
+ */
+export function redirectTarget(href: string): { target: string; via: string; abused: boolean } | null {
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const host = url.hostname.toLowerCase();
+  const path = url.pathname.toLowerCase();
+  const param = (names: string[]) => names.map((n) => url.searchParams.get(n)).find((v) => v && looksLikeUrl(v)) ?? null;
+
+  if (/\.safelinks\.protection\.outlook\.com$/.test(host)) {
+    const target = param(['url']);
+    return target ? { target, via: host, abused: false } : null;
+  }
+  // Google AMP: https://www.google.com/amp/s/dominio/ruta
+  const amp = /^(www\.)?google\.[a-z.]+$/.test(host) ? /^\/amp\/(s\/)?(.+)$/i.exec(url.pathname) : null;
+  if (amp) return { target: `${amp[1] ? 'https' : 'http'}://${amp[2]}`, via: host, abused: true };
+
+  for (const [hostRe, pathRe, names] of OPEN_REDIRECTS) {
+    if (!hostRe.test(host) || !pathRe.test(path)) continue;
+    let target = param(names);
+    // Bing codifica el destino en base64 con el prefijo «a1»
+    if (!target && host.endsWith('bing.com')) {
+      const u = url.searchParams.get('u');
+      const decoded = u?.startsWith('a1') ? fromBase64(u.slice(2)) : null;
+      if (decoded && looksLikeUrl(decoded)) target = decoded;
+    }
+    if (target) return { target, via: host, abused: true };
+  }
+  // Cualquier otra web que lleve otra URL completa en un parámetro (rastreadores, redirecciones)
+  for (const [, value] of url.searchParams) {
+    if (!/^https?:\/\//i.test(value)) continue;
+    try {
+      const inner = new URL(value);
+      if (registrableDomain(inner.hostname) !== registrableDomain(host)) return { target: value, via: host, abused: false };
+    } catch {
+      /* no es una URL */
+    }
+  }
+  return null;
+}
+
 /** Analiza estáticamente una URL. No hace ninguna petición. */
-export function analyzeUrl(rawHref: string, text = ''): Omit<LinkInfo, 'source' | 'text'> {
+export function analyzeUrl(rawHref: string, text = '', depth = 0): Omit<LinkInfo, 'source' | 'text'> {
   const issues: LinkIssue[] = [];
+  let finalUrl: string | undefined;
   // Los navegadores ignoran tabuladores y saltos de línea dentro de las URL
   let href = rawHref.trim().replace(/[\u0000-\u001f\u007f]/g, '');
   const result = (scheme: string | null, host: string | null) => ({
@@ -89,6 +171,7 @@ export function analyzeUrl(rawHref: string, text = ''): Omit<LinkInfo, 'source' 
     scheme,
     host,
     hostUnicode: host ? toUnicodeHost(host) : null,
+    ...(finalUrl ? { finalUrl } : {}),
     issues,
   });
 
@@ -165,8 +248,26 @@ export function analyzeUrl(rawHref: string, text = ''): Omit<LinkInfo, 'source' 
     }
   }
 
+  // Redirecciones: se analiza también el destino final (sin abrirlo)
+  const redirect = host && depth < 3 ? redirectTarget(href) : null;
+  if (redirect) {
+    const inner = analyzeUrl(redirect.target, text, depth + 1);
+    finalUrl = inner.finalUrl ?? redirect.target;
+    const innerHost = inner.hostUnicode ?? redirect.target;
+    if (redirect.abused) {
+      issues.push({
+        rule: 'links.open-redirect',
+        message: `Pasa por la redirección de ${redirect.via} para que parezca de esa web, pero acaba en ${innerHost}.`,
+      });
+    }
+    for (const issue of inner.issues) {
+      if (issue.rule === 'links.http') continue;
+      issues.push({ rule: issue.rule, message: issue.message.startsWith('Destino final') ? issue.message : `Destino final (${innerHost}): ${issue.message}` });
+    }
+  }
+
   // El texto visible aparenta un dominio y el destino real es otro (o una IP)
-  const shown = host ? domainInText(text) : null;
+  const shown = host && !redirect ? domainInText(text) : null;
   if (shown) {
     const reg = registrableDomain(toUnicodeHost(host));
     const shownReg = registrableDomain(toUnicodeHost(shown));
@@ -206,6 +307,11 @@ export const linksAnalyzer = defineAnalyzer({
     for (const text of email.textBodies) {
       for (const url of extractTextUrls(text)) raw.push({ href: url, text: '', source: 'texto' });
     }
+    // Enlaces dentro de adjuntos PDF, HTML o SVG (el phishing con PDF lleva ahí el enlace)
+    for (const a of email.attachments) {
+      const inspection = inspectAttachmentContent(a.data, sniffType(a.data), extensionsOf(a.filename).pop() ?? '');
+      for (const url of inspection?.urls ?? []) raw.push({ href: url, text: '', source: 'adjunto' });
+    }
 
     const seen = new Set<string>();
     const unique = raw.filter((l) => {
@@ -226,7 +332,8 @@ export const linksAnalyzer = defineAnalyzer({
     // Muchos correos repiten el mismo enlace: se agrupan los avisos idénticos
     const grouped = new Map<string, { rule: RuleId; message: string; count: number }>();
     for (const link of links) {
-      const prefix = link.source === 'imagen' ? `Imagen de ${link.hostUnicode ?? link.href}` : (link.hostUnicode ?? link.href);
+      const where = link.hostUnicode ?? link.href;
+      const prefix = link.source === 'imagen' ? `Imagen de ${where}` : link.source === 'adjunto' ? `En un adjunto, ${where}` : where;
       for (const issue of link.issues) {
         if (issue.rule === 'links.http') continue; // se resume abajo
         const message = `${prefix}: ${issue.message}`;

@@ -7,6 +7,9 @@ import {
 } from '../data/lists';
 import type { RuleId } from '../scoring/rules';
 import { binaryToText, bytesToBinary } from '../parser/encoding';
+import { firstAddress } from '../parser/address';
+import { getHeader } from '../parser/headers';
+import { inspectAttachmentContent } from '../utils/attachment-content';
 import { defineAnalyzer, type Finding } from './types';
 
 export interface AttachmentIssue {
@@ -23,6 +26,8 @@ export interface AttachmentInfo {
   detectedType: string | null;
   /** Ficheros que hay dentro, si es un ZIP. */
   archiveEntries: string[];
+  /** URL encontradas dentro (PDF, HTML, SVG). No se abren. */
+  urls: string[];
   issues: AttachmentIssue[];
 }
 
@@ -108,7 +113,12 @@ export function extensionsOf(filename: string): string[] {
 }
 
 /** Analiza un adjunto sin abrirlo ni ejecutarlo: solo se leen sus bytes. */
-export async function analyzeAttachment(filename: string, contentType: string, data: Uint8Array): Promise<AttachmentInfo> {
+export async function analyzeAttachment(
+  filename: string,
+  contentType: string,
+  data: Uint8Array,
+  recipient?: string,
+): Promise<AttachmentInfo> {
   const issues: AttachmentIssue[] = [];
   const name = filename || '(sin nombre)';
   const exts = extensionsOf(name);
@@ -184,6 +194,10 @@ export async function analyzeAttachment(filename: string, contentType: string, d
     issues.push({ rule: 'attachments.type-mismatch', message: `La extensión es .${ext} pero el contenido real es ${detected.toUpperCase()}.` });
   }
 
+  // Lo que hay dentro de los PDF, HTML y SVG
+  const inspection = inspectAttachmentContent(data, detected, ext, recipient);
+  if (inspection) issues.push(...inspection.issues);
+
   return {
     filename: name,
     contentType: mime,
@@ -191,6 +205,7 @@ export async function analyzeAttachment(filename: string, contentType: string, d
     sha256: await sha256Hex(data),
     detectedType: detected,
     archiveEntries,
+    urls: inspection?.urls ?? [],
     issues,
   };
 }
@@ -199,7 +214,8 @@ export const attachmentsAnalyzer = defineAnalyzer({
   id: 'attachments',
   title: 'Adjuntos',
   async run(email) {
-    const attachments = await Promise.all(email.attachments.map((a) => analyzeAttachment(a.filename, a.contentType, a.data)));
+    const recipient = firstAddress(getHeader(email.headers, 'to')?.raw)?.address;
+    const attachments = await Promise.all(email.attachments.map((a) => analyzeAttachment(a.filename, a.contentType, a.data, recipient)));
     const findings: Finding[] = attachments.flatMap((a) => a.issues.map((i) => ({ rule: i.rule, message: `${a.filename}: ${i.message}` })));
     const data: AttachmentsData = { attachments };
     return { findings, data };

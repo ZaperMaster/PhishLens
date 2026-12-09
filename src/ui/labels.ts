@@ -23,4 +23,4 @@ export const KIND_ICON = { risk: '⚠️', info: 'ℹ️', ok: '✅' } as const;
 
 export const AUTH_NAMES = { spf: 'SPF', dkim: 'DKIM', dmarc: 'DMARC' } as const;
 
-export const LINK_SOURCE = { html: 'Enlace HTML', texto: 'Texto plano', formulario: 'Formulario', imagen: 'Imagen' } as const;
+export const LINK_SOURCE = { html: 'Enlace HTML', texto: 'Texto plano', formulario: 'Formulario', imagen: 'Imagen', adjunto: 'Dentro de un adjunto' } as const;

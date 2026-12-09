@@ -84,7 +84,8 @@ export const FREE_HOSTING = [
   'carrd.co', 'jimdosite.com', 'square.site', 'mystrikingly.com', 'yolasite.com', 's3.amazonaws.com',
   'amplifyapp.com', 'ipfs.io', 'dweb.link', 'cloudflare-ipfs.com', 'ngrok.io', 'ngrok-free.app', 'ngrok.app',
   'i.imgur.com', 'imgur.com', 'ibb.co', 'i.ibb.co', 'postimg.cc', 'dropboxusercontent.com', 'qrco.de',
-  'notion.site', 'canva.site', 'typedream.app', 'surge.sh', 'tiiny.site',
+  'notion.site', 'canva.site', 'typedream.app', 'surge.sh', 'tiiny.site', 'w3s.link', 'nftstorage.link',
+  'mypinata.cloud', 'fleek.co', 'on.fleek.co', '4everland.link', 'codepen.io', 'jsfiddle.net',
 ];
 
 /** Hosts de mensajería a los que te desvían para seguir la estafa fuera del correo. */

@@ -127,6 +127,47 @@ export const MONEY_LURE = [
   'guaranteed profit', 'ganancias garantizadas',
 ];
 
+/** Vocabulario de facturas, cargos y suscripciones (el gancho del fraude telefónico). */
+export const BILLING = [
+  'invoice', 'factura', 'receipt', 'recibo', 'subscription', 'suscripcion', 'renewal', 'renovacion', 'auto-renewal',
+  'renovacion automatica', 'order', 'pedido', 'purchase', 'compra', 'charged', 'charge', 'cargo', 'cobro',
+  'se ha cobrado', 'has been charged', 'will be charged', 'se cargara', 'amount', 'importe', 'payment', 'transaction',
+  'transaccion', 'membership', 'antivirus', 'geek squad', 'norton', 'mcafee', 'total protection', 'billing',
+];
+
+/** Frases que invitan a llamar para cancelar o reclamar. */
+export const CALL_TO_ACTION = [
+  'call us', 'call our', 'call the', 'call now', 'call immediately', 'give us a call', 'contact us at', 'reach us at',
+  'helpline', 'help desk', 'billing department', 'customer support', 'customer care', 'toll free', 'toll-free',
+  'llamanos', 'llame al', 'llama al', 'llamar al', 'contacta al', 'contacte al', 'atencion al cliente',
+  'if you did not', "if you didn't", 'did not authorize', 'not authorized', 'to cancel', 'para cancelar',
+  'cancel this', 'cancelar', 'dispute', 'refund', 'reembolso', 'si no reconoces', 'si no has realizado',
+  'si no autorizaste',
+];
+
+/** Números de teléfono: internacionales, de EE. UU. (incluidos los gratuitos 8XX) y españoles. */
+const PHONE =
+  /(?<![\p{L}\p{N}])(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}|[6789]\d{2}[\s.]?\d{3}[\s.]?\d{3}|\d{3}[\s.]\d{2}[\s.]\d{2}[\s.]\d{2})(?![\p{L}\p{N}])/gu;
+
+/** Teléfonos distintos del texto, sin fechas ni números de pedido obvios. */
+export function findPhones(text: string): string[] {
+  const found = new Set<string>();
+  for (const m of text.matchAll(PHONE)) {
+    const digits = m[0].replace(/\D/g, '');
+    if (digits.length < 9 || digits.length > 15) continue;
+    if (/^(\d)\1+$/.test(digits)) continue; // 0000000000
+    // Debe tener algún separador o prefijo: una ristra de dígitos suele ser un identificador
+    if (!/[\s.()+-]/.test(m[0]) && !/^(1?8(00|33|44|55|66|77|88))/.test(digits)) continue;
+    found.add(m[0].trim());
+  }
+  return [...found];
+}
+
+/** Remitentes que envían avisos de entrega fallida de verdad. */
+const MAILER = /^(mailer-daemon|postmaster|mail-daemon|mailerdaemon|bounce|bounces|noreply-dmarc-support)$/i;
+const BOUNCE_SUBJECT =
+  /(undeliverable|undelivered|delivery status notification|delivery failure|delivery has failed|mail delivery failed|failure notice|returned mail|returned to sender|message not delivered|no se (?:ha )?(?:podido|pudo) entregar|mensaje no entregado|notificacion de estado de entrega|correo devuelto)/;
+
 const CRYPTO_CONTEXT = /(?<![\p{L}])(bitcoin|btc|ethereum|eth|usdt|crypto|cripto|wallet|monedero|cartera)(?![\p{L}])/u;
 const CRYPTO_ADDRESS = /(?<![a-z0-9])(bc1[a-z0-9]{25,59}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[a-fA-F0-9]{40})(?![a-zA-Z0-9])/;
 
@@ -240,6 +281,20 @@ export const contentAnalyzer = defineAnalyzer({
       }
     }
 
+    // 6b. Fraude telefónico («callback phishing»): factura falsa + «llama a este número para cancelar»
+    const phones = findPhones(bodyText.normalize('NFKC'));
+    if (phones.length) {
+      const billing = findPhrases(text, BILLING);
+      const callToAction = findPhrases(text, CALL_TO_ACTION);
+      if (billing.length >= 2 && callToAction.length) {
+        keywords.push({ category: 'Llamada de vuelta', words: [...billing.slice(0, 3), ...callToAction.slice(0, 2)] });
+        findings.push({
+          rule: 'content.callback',
+          message: `Habla de un cargo o suscripción («${billing.slice(0, 2).join('», «')}») y te da un teléfono (${phones[0]}) para «cancelarlo»: al llamar, un estafador te pedirá datos bancarios o que instales un programa de control remoto.`,
+        });
+      }
+    }
+
     // 7. Te llama por la parte de tu dirección (no saben tu nombre real)
     const username = to?.address ? usernameOf(to.address) : '';
     if (username.length >= 4 && !/^(info|admin|contact|contacto|hola|hello|me|ventas|sales|soporte|support)$/.test(username)) {
@@ -302,6 +357,17 @@ export const contentAnalyzer = defineAnalyzer({
           message: 'El asunto empieza por «Re:» o «Fwd:» pero no responde a ningún correo anterior: es para que parezca una conversación.',
         });
       }
+    }
+    // Aviso de entrega fallida falso: los de verdad los manda el servidor (MAILER-DAEMON) con Return-Path vacío
+    const contentType = getHeader(email.headers, 'content-type')?.value.toLowerCase() ?? '';
+    const looksLikeBounce = /multipart\/report/.test(contentType) || BOUNCE_SUBJECT.test(normalizeForSearch(cleanSubject));
+    const returnPath = getHeader(email.headers, 'return-path')?.value.trim() ?? '';
+    const fromLocal = (from?.address ?? '').split('@')[0] ?? '';
+    if (looksLikeBounce && !MAILER.test(fromLocal) && !/^<?\s*>?$/.test(returnPath)) {
+      findings.push({
+        rule: 'headers.fake-bounce',
+        message: `Se presenta como un aviso de entrega fallida (${/multipart\/report/.test(contentType) ? 'tipo multipart/report' : 'por el asunto'}), pero lo envía ${from?.address ?? 'un remitente cualquiera'} y no el servidor de correo: es un disfraz para que los filtros lo dejen pasar.`,
+      });
     }
     if (email.warnings.length) {
       findings.push({
