@@ -57,7 +57,8 @@ export function sniffType(data: Uint8Array): string | null {
   if (startsWith(data, [0xff, 0xd8, 0xff])) return 'jpg';
   if (startsWith(data, [0x47, 0x49, 0x46, 0x38])) return 'gif';
   const head = bytesToBinary(data.subarray(0, 512)).replace(/^﻿|^\xef\xbb\xbf/, '').trimStart().toLowerCase();
-  if (/^(<!doctype html|<html|<script|<svg|<\?xml[^>]*>\s*<svg)/.test(head)) return head.includes('<svg') ? 'svg' : 'html';
+  // Solo detecta el tipo de archivo (no filtra HTML); la «i» sobra tras toLowerCase, pero lo deja explícito
+  if (/^(<!doctype html|<html|<script|<svg|<\?xml[^>]*>\s*<svg)/i.test(head)) return head.includes('<svg') ? 'svg' : 'html';
   return null;
 }
 
