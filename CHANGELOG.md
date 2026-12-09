@@ -3,6 +3,31 @@
 Todos los cambios relevantes de PhishLens se documentan aquí.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa [versionado semántico](https://semver.org/lang/es/).
 
+## [1.1.0] - 2026-12-09
+
+Detección mucho más amplia, ajustada con correos de spam y phishing reales que la versión 1.0.0 daba por legítimos.
+
+### Añadido
+
+- **Alineación con el remitente**: si SPF o DKIM pasan para otro dominio y no hay DMARC, se avisa de que nada autentica el `From` visible (+25).
+- **Nuevo bloque «Contenido y cabeceras»** en la web y en el HTML exportado:
+  - Asuntos o nombres ofuscados con caracteres invisibles o letras matemáticas «decorativas».
+  - Frases de falsa seguridad («trusted sender», «este correo es seguro»), también en cabeceras `X-` inventadas.
+  - Peticiones de contraseñas, códigos o datos bancarios (sin saltar con avisos del tipo «nunca te pediremos...»).
+  - Urgencia y amenazas, cebos de dinero, premios y casinos, y direcciones de criptomonedas.
+  - Saludos con el nombre de usuario de tu dirección y marcas en el asunto enviadas desde otro dominio.
+  - Texto oculto de relleno y correos que solo son una imagen.
+  - Cabeceras: marcas de filtros antispam, `Message-ID` ausente o roto, falsos «Re:»/«Fwd:», estructura MIME rota, sin fecha y destinatarios ocultos.
+- **Remitente**: TLD inexistentes (lista oficial de IANA), dominios con etiquetas repetidas o letras al azar, direcciones con ristras de números y remitentes que se hacen llamar como tú.
+- **Enlaces**: se analizan también las URLs de las imágenes, los enlaces ocultos con estilos, los alojamientos gratuitos (Google Cloud Storage, Firebase, Netlify, Vercel, imgur...), los enlaces a WhatsApp o Telegram y las URLs que llevan tu dirección de correo.
+- 29 tests nuevos (152 en total) con correos inventados para cada regla.
+
+### Corregido
+
+- El aviso de «texto del enlace distinto al destino» no saltaba cuando el texto mostraba un dominio `.com`.
+- Un texto de enlace con forma de dirección de correo que abre una web se explica como tal.
+- Los avisos repetidos del mismo dominio se agrupan («(7 enlaces)») en lugar de repetirse.
+
 ## [1.0.0] - 2026-12-09
 
 Primera versión pública.
@@ -21,4 +46,5 @@ Primera versión pública.
 - **Seguridad**: el contenido del correo se trata como hostil; no se usa `innerHTML`, no se cargan imágenes remotas y se aplica una CSP estricta con Trusted Types.
 - **Calidad**: 123 tests con Vitest, CI con GitHub Actions, CodeQL, Dependabot y despliegue automático en GitHub Pages.
 
+[1.1.0]: https://github.com/ZaperMaster/PhishLens/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ZaperMaster/PhishLens/releases/tag/v1.0.0

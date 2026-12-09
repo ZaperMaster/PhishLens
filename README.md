@@ -12,7 +12,7 @@
 
 Analizador de correos sospechosos que funciona **100 % en el navegador**. Arrastras un
 archivo `.eml` (o pegas sus cabeceras) y PhishLens revisa la autenticación, el remitente,
-la ruta, los enlaces y los adjuntos para darte un **veredicto razonado**: 🟢 legítimo,
+el contenido, la ruta, los enlaces y los adjuntos para darte un **veredicto razonado**: 🟢 legítimo,
 🟡 sospechoso o 🔴 probable phishing, con una puntuación de 0 a 100 y el porqué de cada punto.
 
 > 🔒 **Tu correo nunca sale de tu equipo.** No hay servidor ni se sube nada; los enlaces y
@@ -35,10 +35,11 @@ la ruta, los enlaces y los adjuntos para darte un **veredicto razonado**: 🟢 l
 
 | Bloque | Qué mira |
 |---|---|
-| **Autenticación** | Resultados de SPF, DKIM y DMARC de `Authentication-Results`, explicados en lenguaje llano. |
-| **Remitente** | From, Reply-To y Return-Path; nombres visibles engañosos («PayPal» desde otro dominio), dominios parecidos a marcas, **homógrafos** (letras cirílicas o griegas que parecen latinas, punycode) y cuentas gratuitas que se hacen pasar por empresas. |
+| **Autenticación** | Resultados de SPF, DKIM y DMARC de `Authentication-Results`, explicados en lenguaje llano, y si de verdad autentican **el dominio del remitente visible** (un SPF correcto de otro dominio no sirve de nada). |
+| **Remitente** | From, Reply-To y Return-Path; nombres visibles engañosos («PayPal» desde otro dominio), dominios parecidos a marcas, **homógrafos** (letras cirílicas o griegas que parecen latinas, punycode), cuentas gratuitas que se hacen pasar por empresas, **TLD que no existen** (lista oficial de IANA), dominios y direcciones generados al azar y remitentes que usan **tu propio nombre de usuario**. |
+| **Contenido y cabeceras** | Asuntos ofuscados con caracteres invisibles o letras «decorativas» (𝐏𝐫𝐞𝐦𝐢𝐨), textos que juran ser «de confianza», peticiones de contraseñas o datos, urgencia y amenazas, cebos de dinero, premios o casinos, direcciones de criptomonedas, saludos con tu nombre de usuario, marcas en el asunto, **texto oculto** de relleno, marcas de filtros antispam, `Message-ID` roto, falsos «Re:» y estructura MIME rota. |
 | **Ruta** | Línea temporal de los saltos `Received` (servidor, IP, protocolo y retraso entre saltos), con avisos de fechas incoherentes. |
-| **Enlaces** | Análisis estático: texto que muestra un dominio y lleva a otro, IP en lugar de dominio, `@` en la URL, acortadores, TLD de riesgo, `http` sin cifrar, formularios e imágenes remotas. **Nunca se abren.** |
+| **Enlaces** | Análisis estático: texto que muestra un dominio y lleva a otro, IP en lugar de dominio, `@` en la URL, acortadores, TLD de riesgo, `http` sin cifrar, formularios e imágenes remotas; también las URLs de las **imágenes**, enlaces **ocultos**, alojamientos gratuitos donde cualquiera publica (`storage.googleapis.com`, Firebase, Netlify...), WhatsApp o Telegram y URLs que llevan **tu dirección** para rastrearte. **Nunca se abren.** |
 | **Adjuntos** | Nombre, tipo, tamaño y **SHA-256**; extensiones peligrosas y doble extensión (`factura.pdf.exe`), macros de Office, tipo real según los *magic bytes* distinto del declarado y contenido de los ZIP (sin descomprimir). **Nunca se ejecutan.** |
 
 Cada señal suma puntos (por ejemplo, adjunto ejecutable +30, DMARC falla +25, enlace
@@ -74,7 +75,7 @@ Para generar la versión de producción: `npm run build` (queda en `dist/`).
 ## Tests
 
 ```powershell
-npm test            # 123 tests con Vitest
+npm test            # 152 tests con Vitest
 npm run typecheck   # comprobación de tipos de TypeScript
 ```
 
@@ -104,9 +105,9 @@ El correo se trata como **contenido hostil**:
 ```
 src/
 ├── parser/      # lectura del .eml: cabeceras, MIME, codificaciones, Received
-├── analyzers/   # auth, sender, route, links, attachments → informe
+├── analyzers/   # auth, sender, content, route, links, attachments → informe
 ├── scoring/     # reglas, pesos y veredicto
-├── data/        # marcas, proveedores gratuitos, acortadores, extensiones...
+├── data/        # marcas, proveedores gratuitos, acortadores, TLD de IANA...
 ├── export/      # JSON y HTML autónomo
 ├── ui/          # interfaz (sin innerHTML)
 └── utils/       # dominios, homógrafos y HTML a texto
