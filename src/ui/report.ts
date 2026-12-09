@@ -192,6 +192,21 @@ function renderSender(report: Report, findings: ReportFinding[]): HTMLElement {
   return card(title, kv(rows), findingsList(findings));
 }
 
+function renderContent(report: Report, findings: ReportFinding[]): HTMLElement {
+  const { data, title } = report.sections.content;
+  const rows: [string, Node | string][] = [['Asunto «limpio»', data.cleanSubject || '—']];
+  rows.push(['Caracteres invisibles', data.invisibleChars ? chip(String(data.invisibleChars), 'risk') : '0']);
+  rows.push(['Letras decorativas', data.decorativeChars ? chip(String(data.decorativeChars), 'risk') : '0']);
+  if (data.hiddenTextChars) rows.push(['Texto oculto', `${data.hiddenTextChars} caracteres`]);
+  for (const group of data.keywords) {
+    const box = el('span', { class: 'chips' });
+    for (const w of group.words.slice(0, 8)) box.append(chip(w, 'warn'));
+    rows.push([group.category, box]);
+  }
+  if (data.spamHeaders.length) rows.push(['Filtro antispam', code(data.spamHeaders.join(' · '))]);
+  return card(title, kv(rows), findingsList(findings));
+}
+
 function renderRoute(report: Report, findings: ReportFinding[]): HTMLElement {
   const { data, title } = report.sections.route;
   if (data.hops.length === 0) {
@@ -338,6 +353,7 @@ function renderBody(email: ParsedEmail): HTMLElement | null {
 const RENDERERS: Record<AnalyzerId, (r: Report, f: ReportFinding[]) => HTMLElement> = {
   auth: renderAuth,
   sender: renderSender,
+  content: renderContent,
   route: renderRoute,
   links: renderLinks,
   attachments: renderAttachments,

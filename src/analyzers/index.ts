@@ -5,13 +5,14 @@ import { RULES, type RuleKind } from '../scoring/rules';
 import { computeScore, type ScoreResult } from '../scoring/score';
 import { attachmentsAnalyzer } from './attachments';
 import { authAnalyzer } from './auth';
+import { contentAnalyzer } from './content';
 import { linksAnalyzer } from './links';
 import { routeAnalyzer } from './route';
 import { senderAnalyzer } from './sender';
 import type { Finding } from './types';
 
 /** Registro de analizadores, en el orden en que aparecen en el informe. */
-export const ANALYZERS = [authAnalyzer, senderAnalyzer, routeAnalyzer, linksAnalyzer, attachmentsAnalyzer] as const;
+export const ANALYZERS = [authAnalyzer, senderAnalyzer, contentAnalyzer, routeAnalyzer, linksAnalyzer, attachmentsAnalyzer] as const;
 
 type AnalyzerUnion = (typeof ANALYZERS)[number];
 export type AnalyzerId = AnalyzerUnion['id'];

@@ -102,6 +102,16 @@ export function reportToHtml(report: Report): string {
   }
   senderRows.push(['Correo gratuito', sender.isFreeProvider ? 'Sí' : 'No']);
 
+  const content = s.content.data;
+  const contentRows: string[][] = [
+    ['Asunto «limpio»', t(content.cleanSubject || '—')],
+    ['Caracteres invisibles', String(content.invisibleChars)],
+    ['Letras decorativas', String(content.decorativeChars)],
+  ];
+  if (content.hiddenTextChars) contentRows.push(['Texto oculto', `${content.hiddenTextChars} caracteres`]);
+  for (const g of content.keywords) contentRows.push([t(g.category), g.words.map((w) => `<code>${t(w)}</code>`).join(' ')]);
+  if (content.spamHeaders.length) contentRows.push(['Filtro antispam', `<code>${t(content.spamHeaders.join(' · '))}</code>`]);
+
   const route = s.route.data;
   const routeHtml = table(
     ['#', 'Fecha', 'Retraso', 'De', 'A', 'Protocolo'],
@@ -170,6 +180,9 @@ ${findingsHtml(byAnalyzer('auth'))}
 <h2>${t(s.sender.title)}</h2>
 ${table(['Campo', 'Valor'], senderRows)}
 ${findingsHtml(byAnalyzer('sender'))}
+<h2>${t(s.content.title)}</h2>
+${table(['Señal', 'Valor'], contentRows)}
+${findingsHtml(byAnalyzer('content'))}
 <h2>${t(s.route.title)}</h2>
 <p class="muted small">Del primer servidor (origen) al último (buzón)${route.totalSeconds !== null ? ` · tiempo total ${t(formatDuration(route.totalSeconds))}` : ''}.</p>
 ${routeHtml}

@@ -46,7 +46,7 @@ describe('analyzeEmail', () => {
       from: 'Banco Aurora <avisos@bancoaurora.example>',
       to: 'cliente@correo.test',
     });
-    expect(Object.keys(report.sections)).toEqual(['auth', 'sender', 'route', 'links', 'attachments']);
+    expect(Object.keys(report.sections)).toEqual(['auth', 'sender', 'content', 'route', 'links', 'attachments']);
     expect(report.sections.links.data.links).toHaveLength(1);
   });
 

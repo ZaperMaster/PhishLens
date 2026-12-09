@@ -964,3 +964,10 @@ td {
     -webkit-print-color-adjust: exact;
   }
 }
+
+/* Grupo de chips (palabras sospechosas en «Contenido y cabeceras») */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
