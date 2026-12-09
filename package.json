@@ -1,6 +1,6 @@
 {
   "name": "phishlens",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Analizador de correos sospechosos (.eml) que funciona 100 % en el navegador",
   "license": "MIT",
