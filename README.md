@@ -36,11 +36,11 @@ el contenido, la ruta, los enlaces y los adjuntos para darte un **veredicto razo
 | Bloque | Qué mira |
 |---|---|
 | **Autenticación** | Resultados de SPF, DKIM y DMARC de `Authentication-Results`, explicados en lenguaje llano, y si de verdad autentican **el dominio del remitente visible** (un SPF correcto de otro dominio no sirve de nada). |
-| **Remitente** | From, Reply-To y Return-Path; nombres visibles engañosos («PayPal» desde otro dominio), dominios parecidos a marcas, **homógrafos** (letras cirílicas o griegas que parecen latinas, punycode), cuentas gratuitas que se hacen pasar por empresas, **TLD que no existen** (lista oficial de IANA), dominios y direcciones generados al azar y remitentes que usan **tu propio nombre de usuario**. |
-| **Contenido y cabeceras** | Asuntos ofuscados con caracteres invisibles o letras «decorativas» (𝐏𝐫𝐞𝐦𝐢𝐨), textos que juran ser «de confianza», peticiones de contraseñas o datos, urgencia y amenazas, cebos de dinero, premios o casinos, direcciones de criptomonedas, saludos con tu nombre de usuario, marcas en el asunto, **texto oculto** de relleno, **fraude telefónico** (facturas falsas con un número «para cancelar»), **falsos avisos de entrega fallida** (`multipart/report` que no envía el servidor), marcas de filtros antispam, `Message-ID` roto, falsos «Re:» y estructura MIME rota. |
+| **Remitente** | From, Reply-To y Return-Path; nombres visibles engañosos («PayPal» desde otro dominio), dominios parecidos a marcas, **homógrafos** (letras cirílicas o griegas que parecen latinas, punycode), cuentas gratuitas que se hacen pasar por empresas, **TLD que no existen** (lista oficial de IANA), dominios y direcciones generados al azar remitentes que usan **tu propio nombre de usuario** y envíos masivos (con enlace de baja) desde cuentas gratuitas. |
+| **Contenido y cabeceras** | Asuntos ofuscados con caracteres invisibles o letras «decorativas» (𝐏𝐫𝐞𝐦𝐢𝐨), textos que juran ser «de confianza», peticiones de contraseñas o datos, urgencia y amenazas, cebos de dinero, premios o casinos, direcciones de criptomonedas, saludos con tu nombre de usuario, marcas en el asunto, **texto oculto** de relleno, **fraude telefónico** (facturas falsas con un número «para cancelar»), **falsos avisos de entrega fallida** (`multipart/report` que no envía el servidor), marcas de filtros antispam, `Message-ID` roto, falsos «Re:» y estructura MIME rota. También **pretextos típicos** (buzón lleno, documento compartido, contraseña que caduca, mensaje de voz, paquete retenido, actividad sospechosa, nómina...), **fraude del CEO** (tarjetas regalo, cambio de cuenta bancaria), **timo nigeriano**, **extorsión** («te he grabado»), **quishing** (códigos QR), spam de IPTV o SEO y **texto ofuscado**: letras cirílicas mezcladas, *leetspeak* (c0ntraseña) y trozos ocultos en mitad de las palabras. Entiende español, inglés, portugués y francés. |
 | **Ruta** | Línea temporal de los saltos `Received` (servidor, IP, protocolo y retraso entre saltos), con avisos de fechas incoherentes. |
-| **Enlaces** | Análisis estático: texto que muestra un dominio y lleva a otro, IP en lugar de dominio, `@` en la URL, acortadores, TLD de riesgo, `http` sin cifrar, formularios e imágenes remotas; también las URLs de las **imágenes**, enlaces **ocultos**, alojamientos gratuitos donde cualquiera publica (`storage.googleapis.com`, Firebase, Netlify...), WhatsApp o Telegram y URLs que llevan **tu dirección** para rastrearte. Desenvuelve las **redirecciones abiertas** (Google, AMP, Bing, YouTube, Facebook, LinkedIn, Safe Links...) y analiza también el destino final. **Nunca se abren.** |
-| **Adjuntos** | Nombre, tipo, tamaño y **SHA-256**; extensiones peligrosas y doble extensión (`factura.pdf.exe`), macros de Office, tipo real según los *magic bytes* distinto del declarado y contenido de los ZIP (sin descomprimir). Por dentro: **HTML smuggling**, páginas falsas de inicio de sesión, redirecciones y código ofuscado en adjuntos HTML/SVG, y JavaScript, acciones automáticas, ficheros incrustados y enlaces en los **PDF**. **Nunca se ejecutan.** |
+| **Enlaces** | Análisis estático: texto que muestra un dominio y lleva a otro, IP en lugar de dominio, `@` en la URL, acortadores, TLD de riesgo, `http` sin cifrar, formularios e imágenes remotas; también las URLs de las **imágenes**, enlaces **ocultos**, alojamientos gratuitos donde cualquiera publica (`storage.googleapis.com`, Firebase, Netlify...), WhatsApp o Telegram URLs que llevan **tu dirección** para rastrearte o para rellenar una **página de acceso falsa**, dominios escritos **sin `http://`** («entra en banco-falso.com»), `<iframe>`, `<area>`, `<base>` y *meta refresh*, una marca escrita en la ruta (`web.net/www.banco.es/login`) y **formularios** de Google Forms, Microsoft Forms, Typeform... Desenvuelve las **redirecciones abiertas** (Google, AMP, Bing, YouTube, Facebook, LinkedIn, Safe Links...) y analiza también el destino final. **Nunca se abren.** |
+| **Adjuntos** | Nombre, tipo, tamaño y **SHA-256**; extensiones peligrosas y doble extensión (`factura.pdf.exe`), macros de Office, tipo real según los *magic bytes* distinto del declarado contenido de los ZIP (sin descomprimir), **ZIP cifrados** o con la contraseña escrita en el correo, invitaciones de calendario (`.ics`) y **correos adjuntos** dentro del correo, que se analizan también. Por dentro: **HTML smuggling**, páginas falsas de inicio de sesión, redirecciones (también las escondidas en base64) y código ofuscado en adjuntos HTML/SVG, y JavaScript, acciones automáticas, ficheros incrustados y enlaces en los **PDF**. **Nunca se ejecutan.** |
 | **Indicadores (IOC)** | Dominios, IP públicas, direcciones, URL y hashes listos para copiar a un SIEM o a una lista de bloqueo, con enlaces de consulta manual a VirusTotal, urlscan y AbuseIPDB (solo dominios, IP y hashes; nada se consulta si no pulsas). |
 
 Cada señal suma puntos (por ejemplo, adjunto ejecutable +30, DMARC falla +25, enlace
@@ -76,12 +76,12 @@ Para generar la versión de producción: `npm run build` (queda en `dist/`).
 ## Tests
 
 ```powershell
-npm test            # 173 tests con Vitest
+npm test            # 221 tests con Vitest
 npm run typecheck   # comprobación de tipos de TypeScript
 ```
 
 Hay tests del parser (MIME, codificaciones, cabeceras plegadas, `Received`), de cada
-analizador, de la puntuación, de los 5 correos de ejemplo con su veredicto esperado, de la
+analizador, de la puntuación, de los 5 correos de ejemplo con su veredicto esperado, una **batería de 34 técnicas de evasión** que deben detectarse y 9 correos legítimos que no deben dar falsos positivos, de la
 validación de entradas y de la exportación (incluido un correo hostil con `<script>`,
 `onerror` y enlaces `javascript:` que debe acabar como texto). El workflow de
 [CI](.github/workflows/ci.yml) los ejecuta en cada push junto con el build.
@@ -142,7 +142,8 @@ que ya conozcas. Lo que todavía no hace:
   phishing, pero también requiere red.
 - Consultar automáticamente listas de reputación (VirusTotal, URLhaus...): solo se ofrecen
   enlaces para buscarlo a mano, porque la página no envía tus datos a nadie.
-- **Leer códigos QR** de las imágenes («quishing»): necesitaría una librería de decodificación.
+- **Leer el contenido de los códigos QR**: se detecta el correo que te pide escanear uno para
+  acceder a tu cuenta, pero no se lee la URL de la imagen (necesitaría una librería).
 - Revisar la cadena **ARC** de los reenvíos y los flujos comprimidos de los PDF (solo se miran
   los objetos sin comprimir) y de los documentos de Office.
 - Abrir archivos `.msg` de Outlook.

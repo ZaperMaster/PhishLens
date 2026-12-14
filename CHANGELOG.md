@@ -3,6 +3,23 @@
 Todos los cambios relevantes de PhishLens se documentan aquí.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa [versionado semántico](https://semver.org/lang/es/).
 
+## [1.3.0] - 2026-12-14
+
+Menos falsos negativos: probé 34 técnicas reales para esquivar filtros y 22 pasaban por legítimas. Ahora todas dan al menos «sospechoso», y 9 correos legítimos de control siguen en verde.
+
+### Añadido
+
+- **Pretextos típicos** (+20): buzón lleno, documento compartido o para firmar, contraseña que caduca, mensaje de voz o fax, paquete retenido, verificación en dos pasos, actividad sospechosa, pago que no reconoces, factura pendiente y nómina. Solo cuentan si el correo trae un enlace o adjunto y no viene de la marca de verdad.
+- **Combinaciones** (+15): petición de datos con urgencia o pretexto, y marca suplantada con pretexto.
+- **Fraude del CEO** (+30), **timo nigeriano** (+25), **extorsión sin dirección de bitcoin** (+30), **quishing** con códigos QR (+25) y spam de IPTV, SEO o farmacia (+10).
+- **Texto ofuscado**: letras cirílicas o griegas mezcladas con latinas, *leetspeak* (`c0ntraseña`) y texto oculto en mitad de las palabras. Además se buscan las palabras sin el texto oculto.
+- Detección en **inglés, portugués y francés** de urgencia y peticiones de datos.
+- **Enlaces**: dominios escritos sin `http://`, `<iframe>`, `<area>`, `<base>` y *meta refresh* (+15), otra web escrita en la ruta (+15), páginas de acceso con tu dirección ya escrita (+15) y formularios de Google Forms, Microsoft Forms, Typeform, Jotform... (+15).
+- **Adjuntos**: ZIP cifrados o con la contraseña en el cuerpo (+30), redirecciones y direcciones escondidas en base64 dentro de adjuntos HTML, enlaces de las invitaciones `.ics` y **correos adjuntos** (`.eml`), que se analizan y suman sus señales.
+- **Remitente**: envíos masivos con enlace de baja desde cuentas gratuitas (+15), nombres como «PayPaI» (con I mayúscula) y cargos como «Director» o «CEO» desde Gmail.
+- Asuntos escritos todo en mayúsculas (+5).
+- 48 tests nuevos (221 en total), entre ellos la batería de evasión.
+
 ## [1.2.0] - 2026-12-09
 
 Mejoras tras comparar PhishLens con otros analizadores (MXToolbox, PowerDMARC, ThePhish, PEFA, eml_analyzer y las reglas de Sublime Security).
@@ -61,6 +78,7 @@ Primera versión pública.
 - **Seguridad**: el contenido del correo se trata como hostil; no se usa `innerHTML`, no se cargan imágenes remotas y se aplica una CSP estricta con Trusted Types.
 - **Calidad**: 123 tests con Vitest, CI con GitHub Actions, CodeQL, Dependabot y despliegue automático en GitHub Pages.
 
+[1.3.0]: https://github.com/ZaperMaster/PhishLens/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/ZaperMaster/PhishLens/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ZaperMaster/PhishLens/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ZaperMaster/PhishLens/releases/tag/v1.0.0
