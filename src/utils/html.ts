@@ -77,6 +77,49 @@ export function hiddenText(html: string): string {
   return parts.join(' ').replace(INVISIBLE_CHARS, '').replace(/\s+/g, ' ').trim();
 }
 
+/** El HTML sin los elementos ocultos con estilos: lo que de verdad se ve. */
+export function stripHidden(html: string): string {
+  // Se busca cada etiqueta de apertura oculta (aunque esté dentro de otra visible) y se quita
+  // hasta su cierre. Los anidados del mismo tipo se cuentan para cerrar en el sitio correcto.
+  const open = /<(div|span|p|td|table|font|center)\b([^>]*)>/gi;
+  let out = '';
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let guard = 0;
+  while ((m = open.exec(html)) && guard++ < 5000) {
+    if (!isHiddenByAttributes(parseAttributes(m[2] ?? ''))) continue;
+    const tag = m[1]!.toLowerCase();
+    const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi');
+    re.lastIndex = open.lastIndex;
+    let depth = 1;
+    let end = html.length;
+    let t: RegExpExecArray | null;
+    while ((t = re.exec(html))) {
+      depth += t[1] ? -1 : 1;
+      if (depth === 0) {
+        end = re.lastIndex;
+        break;
+      }
+    }
+    out += html.slice(last, m.index);
+    last = end;
+    open.lastIndex = end;
+  }
+  return out + html.slice(last);
+}
+
+/**
+ * Trozos ocultos metidos en mitad de una palabra («con<span hidden>xq</span>traseña»):
+ * el lector ve «contraseña», pero los filtros leen «conxqtraseña».
+ */
+export function hiddenInsideWords(html: string): number {
+  let count = 0;
+  for (const m of removeInvisible(html).matchAll(/\p{L}<(div|span|font)\b([^>]*)>([\s\S]*?)<\/\1\s*>(?=\p{L})/giu)) {
+    if (isHiddenByAttributes(parseAttributes(m[2] ?? '')) && htmlToText(m[3] ?? '').trim()) count++;
+  }
+  return count;
+}
+
 /** ¿Los atributos de una etiqueta la ocultan? */
 export function isHiddenByAttributes(attrs: Record<string, string>): boolean {
   return 'hidden' in attrs || HIDDEN_STYLE.test(attrs.style ?? '');
@@ -88,12 +131,27 @@ export interface HtmlScan {
   forms: string[];
   /** URL de imágenes remotas (no se cargan nunca). */
   remoteImages: string[];
+  /** Webs incrustadas (iframe, frame, embed, object) y redirecciones automáticas (meta refresh). */
+  embeds: { url: string; kind: string }[];
+}
+
+/** Resuelve un enlace relativo con la etiqueta <base href> del HTML, si la hay. */
+function resolveWithBase(href: string, base: string | null): string {
+  if (!base || /^\s*[a-z][a-z0-9+.-]*:/i.test(href) || /^\s*(#|$)/.test(href)) return href;
+  try {
+    return new URL(href.trim(), base).href;
+  } catch {
+    return href;
+  }
 }
 
 /** Recorre el HTML y saca enlaces, formularios e imágenes remotas. */
 export function scanHtml(html: string): HtmlScan {
   const clean = removeInvisible(html);
   const anchors: HtmlAnchor[] = [];
+  const baseTag = /<base\b([^>]*)>/i.exec(html);
+  const baseHref = baseTag ? (parseAttributes(baseTag[1] ?? '').href ?? '').trim() : '';
+  const base = /^https?:\/\//i.test(baseHref) ? baseHref : null;
   for (const m of clean.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)) {
     const attrs = parseAttributes(m[1] ?? '');
     const href = attrs.href;
@@ -103,11 +161,11 @@ export function scanHtml(html: string): HtmlScan {
       .replace(INVISIBLE_CHARS, '')
       .replace(/\s+/g, ' ');
     if (!text.trim() && /<img\b/i.test(m[2] ?? '')) text = '[imagen]';
-    anchors.push({ href, text, hidden: isHiddenByAttributes(attrs) });
+    anchors.push({ href: resolveWithBase(href, base), text, hidden: isHiddenByAttributes(attrs) });
   }
   for (const m of clean.matchAll(/<area\b([^>]*)>/gi)) {
     const attrs = parseAttributes(m[1] ?? '');
-    if (attrs.href) anchors.push({ href: attrs.href, text: attrs.alt ?? '', hidden: false });
+    if (attrs.href) anchors.push({ href: resolveWithBase(attrs.href, base), text: attrs.alt ?? '', hidden: false });
   }
   const forms = [...clean.matchAll(/<form\b([^>]*)>/gi)].map((m) => parseAttributes(m[1] ?? '').action ?? '');
   const remoteImages: string[] = [];
@@ -117,5 +175,17 @@ export function scanHtml(html: string): HtmlScan {
     if (/^\s*(https?:)?\/\//i.test(src)) remoteImages.push(src.trim());
   }
   for (const m of clean.matchAll(/url\(\s*['"]?((?:https?:)?\/\/[^'")\s]+)/gi)) remoteImages.push(m[1]!);
-  return { anchors, forms, remoteImages };
+  const embeds: { url: string; kind: string }[] = [];
+  for (const m of clean.matchAll(/<(iframe|frame|embed|object)\b([^>]*)>/gi)) {
+    const attrs = parseAttributes(m[2] ?? '');
+    const url = (attrs.src ?? attrs.data ?? '').trim();
+    if (url && !/^(cid|about):/i.test(url)) embeds.push({ url: resolveWithBase(url, base), kind: m[1]!.toLowerCase() });
+  }
+  // meta refresh (puede ir en <head>, por eso se busca en el HTML original)
+  for (const m of html.matchAll(/<meta\b([^>]*)>/gi)) {
+    const attrs = parseAttributes(m[1] ?? '');
+    const target = /^\s*\d*\s*;?\s*url\s*=\s*['"]?([^'"\s]+)/i.exec(attrs.content ?? '')?.[1];
+    if (/^refresh$/i.test(attrs['http-equiv'] ?? '') && target) embeds.push({ url: resolveWithBase(target, base), kind: 'meta refresh' });
+  }
+  return { anchors, forms, remoteImages, embeds };
 }

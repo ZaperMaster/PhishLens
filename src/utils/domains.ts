@@ -171,6 +171,13 @@ const CONFUSABLES: Record<string, string> = {
  * "Esqueleto" visual de un texto: cambia letras de otros alfabetos y trucos
  * habituales (0→o, 1→l, rn→m, vv→w) por la letra latina que imitan.
  */
+/** Cambia solo las letras de otros alfabetos que imitan a las latinas (сuenta → cuenta). */
+export function foldConfusables(text: string): string {
+  let out = '';
+  for (const ch of text) out += CONFUSABLES[ch] ?? CONFUSABLES[ch.toLowerCase()] ?? ch;
+  return out;
+}
+
 export function skeleton(text: string): string {
   let out = '';
   for (const ch of text.normalize('NFKC').toLowerCase()) out += CONFUSABLES[ch] ?? ch;
@@ -271,5 +278,7 @@ export function normalizeWords(text: string): string {
 /** Marcas mencionadas en un texto libre (p. ej. el nombre visible del remitente). */
 export function brandsMentioned(text: string): Brand[] {
   const norm = normalizeWords(text);
-  return BRANDS.filter((b) => b.keywords.some((k) => norm.includes(normalizeWords(k))));
+  // «PayPaI» con I mayúscula se lee como «PayPal»: se prueba también cambiando I por l
+  const lAsI = /[a-z]I|I[a-z]/.test(text) ? normalizeWords(text.replace(/I/g, 'l')) : norm;
+  return BRANDS.filter((b) => b.keywords.some((k) => norm.includes(normalizeWords(k)) || lAsI.includes(normalizeWords(k))));
 }

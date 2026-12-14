@@ -1,8 +1,8 @@
 import { firstAddress } from '../parser/address';
 import { getHeader } from '../parser/headers';
 import type { ParsedEmail } from '../parser/types';
-import { brandsMentioned, registrableDomain, toUnicodeHost } from '../utils/domains';
-import { hiddenText, htmlToText, INVISIBLE_CHARS } from '../utils/html';
+import { brandOfDomain, brandsMentioned, foldConfusables, registrableDomain, toUnicodeHost } from '../utils/domains';
+import { hiddenInsideWords, hiddenText, htmlToText, INVISIBLE_CHARS, scanHtml, stripHidden } from '../utils/html';
 import { defineAnalyzer, type Finding } from './types';
 
 export interface KeywordGroup {
@@ -55,14 +55,50 @@ export function countDecorative(text: string): number {
 
 /** Texto para buscar expresiones: NFKC (𝐏→P), minúsculas, sin acentos ni invisibles. */
 export function normalizeForSearch(text: string): string {
-  return text
-    .normalize('NFKC')
+  return foldConfusables(text.normalize('NFKC'))
     .replace(INVISIBLE_CHARS, '')
     .replace(/[\ufe00-\ufe0f]/g, '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .replace(/\s+/g, ' ');
+}
+
+const LATIN = /\p{Script=Latin}/u;
+const OTHER_SCRIPT = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+
+/** Palabras que mezclan letras latinas con cirílicas o griegas («сontraseña» con «с» cirílica). */
+export function mixedScriptWords(text: string): string[] {
+  const found = new Set<string>();
+  for (const [word] of text.normalize('NFKC').matchAll(/\p{L}{3,}/gu)) {
+    if (LATIN.test(word) && OTHER_SCRIPT.test(word)) found.add(word);
+    if (found.size >= 10) break;
+  }
+  return [...found];
+}
+
+const LEET: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's' };
+/** Palabras que, escritas con números, delatan la intención de esquivar filtros. */
+const LEET_WATCH = new Set([
+  'contrasena', 'password', 'cuenta', 'account', 'verifica', 'verify', 'verificar', 'confirma', 'confirm', 'banco', 'bank',
+  'seguridad', 'security', 'suspendida', 'suspended', 'bloqueada', 'tarjeta', 'login', 'acceso', 'paypal', 'urgente',
+  'urgent', 'pago', 'payment', 'factura', 'invoice', 'premio', 'prize', 'bitcoin', 'senha', 'compte', 'clave', 'usuario',
+  'caduca', 'expira', 'gratis', 'free', 'casino', 'bonus', 'ganador', 'winner',
+]);
+
+/**
+ * Deshace el «leetspeak» de las palabras con números entre letras (c0ntraseña → contraseña).
+ * Devuelve el texto corregido y las palabras sospechosas que tenían ese truco.
+ */
+export function unLeet(text: string): { text: string; words: string[] } {
+  const words = new Set<string>();
+  const out = text.replace(/[\p{L}\p{N}@$]+/gu, (token) => {
+    if (!/\p{L}[\d@$]+\p{L}/u.test(token) || !/^[\p{L}\d@$]+$/u.test(token)) return token;
+    const plain = token.replace(/[\d@$]/g, (c) => LEET[c] ?? c);
+    if (LEET_WATCH.has(plain)) words.add(token);
+    return plain;
+  });
+  return { text: out, words: [...words] };
 }
 
 const phraseRegex = (phrases: readonly string[]) =>
@@ -98,7 +134,11 @@ export const URGENCY = [
   'account suspended', 'cuenta suspendida', 'cuenta bloqueada', 'account locked', 'account has been locked',
   'pending confirmation', 'pendiente de confirmacion', 'confirm now', 'verify now', 'act now', 'actua ahora',
   'compruebalo ahora', 'confirmalo ahora', 'respond immediately', 'responde inmediatamente', 'acciones legales',
-  'legal action',
+  'legal action', 'will expire', 'expires in', 'expira en', 'caducara', 'antes de manana', 'hoy mismo',
+  'antes del viernes', 'antes del lunes', 'antes de fin de mes', 'antes de que acabe el dia', 'by friday', 'before friday', 'by end of day', 'by the end of the day', 'perderas el acceso', 'perdera el acceso', 'lose access', 'dejaras de recibir', 'stop receiving',
+  // Portugués y francés
+  'sera suspensa', 'sera bloqueada', 'em 24 horas', 'em 48 horas', 'imediatamente', 'urgente!', 'sera suspendu',
+  'sera bloque', 'sera ferme', 'sous 24 heures', 'sous 48 heures', 'dans les 24 heures', 'immediatement',
 ];
 
 export const CREDENTIAL_TARGETS = [
@@ -106,7 +146,9 @@ export const CREDENTIAL_TARGETS = [
   'codigo de seguridad', 'verification code', 'security code', 'otp', 'one-time code', 'numero de tarjeta',
   'datos de tu tarjeta', 'datos de la tarjeta', 'card number', 'card details', 'datos bancarios', 'bank details',
   'credenciales', 'credentials', 'login details', 'datos de acceso', 'social security', 'seguridad social', 'dni',
-  'pasaporte', 'passport',
+  'pasaporte', 'passport', 'usuario y contrasena', 'nombre de usuario', 'username', 'contrasenya',
+  // Portugués y francés
+  'senha', 'dados bancarios', 'dados do cartao', 'mot de passe', 'coordonnees bancaires', 'identifiants',
 ];
 
 const CREDENTIAL_ACTIONS = [
@@ -114,6 +156,11 @@ const CREDENTIAL_ACTIONS = [
   'verify your identity', 'verify your information', 'update your information', 'update your payment', 'update your billing',
   'confirma tus datos', 'confirma tu identidad', 'verifica tu cuenta', 'verifica tu identidad', 'actualiza tus datos',
   'actualiza tu metodo de pago', 'confirme sus datos', 'verifique su cuenta', 'actualice sus datos',
+  'valida tu cuenta', 'valide su cuenta', 'validar su cuenta', 'validate your account', 'accede con tu cuenta',
+  'inicia sesion para verificar', 'sign in to verify', 'log in to verify', 'login to verify',
+  // Portugués y francés
+  'confirme seus dados', 'verifique sua conta', 'atualize seus dados', 'confirme sua identidade',
+  'confirmez votre identite', 'verifiez votre compte', 'mettre a jour vos informations', 'confirmer vos informations',
 ];
 
 export const MONEY_LURE = [
@@ -125,6 +172,141 @@ export const MONEY_LURE = [
   'reclama tu', 'reclamar tu', 'chosen one', 'has sido seleccionado', 'you have been selected', 'cash prize',
   'dinero gratis', 'free money', 'gift card', 'tarjeta regalo', 'investment opportunity', 'oportunidad de inversion',
   'guaranteed profit', 'ganancias garantizadas',
+];
+
+/**
+ * Pretextos clásicos del phishing. Cada tema se agrupa con una etiqueta para el mensaje.
+ * Los de marcas (documento compartido, pago no reconocido) no cuentan si el remitente
+ * es de verdad de una marca conocida.
+ */
+export const PRETEXTS: [theme: string, phrases: string[]][] = [
+  ['buzón lleno o mensajes retenidos', [
+    'buzon lleno', 'buzon esta lleno', 'buzon de correo esta lleno', 'capacidad de tu buzon', 'capacidad del buzon',
+    'capacidad de su buzon', 'mailbox is full', 'mailbox full', 'mailbox quota', 'mailbox storage', 'storage is full',
+    'storage full', 'almacenamiento lleno', 'almacenamiento esta lleno', 'mensajes retenidos', 'mensajes pendientes de entrega',
+    'held messages', 'pending messages', 'messages on hold', 'ampliar almacenamiento', 'ampliar el espacio',
+    'upgrade your storage', 'increase your storage', 'caixa de correio cheia', 'boite de reception pleine',
+  ]],
+  ['documento compartido o para firmar', [
+    'ha compartido un archivo', 'ha compartido un documento', 'te ha compartido', 'compartido contigo',
+    'shared a file with you', 'shared a document with you', 'shared a folder with you', 'has shared a',
+    'te han enviado un documento', 'sent you a document', 'review and sign', 'revisar y firmar', 'documento para firmar',
+    'document for signature', 'please docusign', 'completa con docusign', 'complete with docusign', 'secure document',
+    'documento seguro', 'encrypted message', 'mensaje cifrado', 'secure message', 'mensaje seguro',
+    'compartilhou um arquivo', 'a partage un document',
+  ]],
+  ['contraseña que caduca', [
+    'password expires', 'password will expire', 'password has expired', 'password expiry', 'password expiration',
+    'keep your current password', 'keep same password', 'keep the same password', 'keep current password',
+    'mantener la misma contrasena', 'mantener tu contrasena', 'mantener la contrasena', 'contrasena caduca',
+    'contrasena caducara', 'contrasena expira', 'contrasena ha caducado', 'contrasena expirara', 'senha expira',
+    'senha expirou', 'mot de passe expire', 'mot de passe a expire',
+  ]],
+  ['mensaje de voz o fax', [
+    'mensaje de voz', 'voicemail', 'voice message', 'voice mail', 'fax recibido', 'new fax', 'nuevo fax',
+    'fax received', 'missed call', 'llamada perdida', 'audio message', 'mensaje de audio',
+  ]],
+  ['paquete retenido o tasas de envío', [
+    'paquete retenido', 'envio retenido', 'pedido retenido', 'paquete esta retenido', 'envio esta retenido',
+    'package on hold', 'parcel on hold', 'shipment on hold', 'package is on hold', 'intento de entrega',
+    'delivery attempt', 'tasa de aduanas', 'tasas de aduanas', 'pago de aduanas', 'gastos de aduana', 'customs fee',
+    'customs duty', 'redelivery', 'reprogramar la entrega', 'reschedule delivery', 'reschedule your delivery',
+    'direccion incompleta', 'incomplete address', 'encomenda retida', 'colis en attente', 'frais de douane',
+  ]],
+  ['verificación en dos pasos o QR', [
+    'autenticacion multifactor', 'autenticacion en dos pasos', 'verificacion en dos pasos', 'autenticacion de dos factores',
+    'two-factor authentication', 'two factor authentication', 'multi-factor authentication', 'multifactor authentication',
+    'mfa', '2fa',
+  ]],
+  ['actividad sospechosa en tu cuenta', [
+    'actividad sospechosa', 'actividad inusual', 'movimiento inusual', 'movimientos inusuales', 'inicio de sesion inusual',
+    'unusual activity', 'suspicious activity', 'unusual sign-in', 'unusual sign in', 'unusual login', 'suspicious login',
+    'acceso no autorizado', 'unauthorized access', 'unauthorized transaction', 'transaccion no autorizada',
+    'atividade suspeita', 'atividade incomum', 'activite inhabituelle', 'activite suspecte',
+  ]],
+  ['pago o compra que no reconoces', [
+    'cancelar pago', 'cancelar el pago', 'cancel payment', 'cancel this payment', 'cancel the payment', 'cancel transaction',
+    'cancelar la transaccion', 'if you did not make this', 'if you did not authorize', "if you didn't make",
+    'si no has realizado esta', 'si no reconoces este', 'si no reconoces esta', 'no fuiste tu',
+  ]],
+  ['factura o pago pendiente', [
+    'factura pendiente', 'factura vencida', 'facturas pendientes', 'pending invoice', 'overdue invoice', 'unpaid invoice',
+    'outstanding invoice', 'remittance advice', 'payment advice', 'aviso de pago', 'comprobante de transferencia',
+    'transfer confirmation', 'swift copy', 'copia swift', 'proof of payment', 'justificante de pago', 'fatura em atraso',
+    'facture impayee',
+  ]],
+  ['nómina o recursos humanos', [
+    'revision salarial', 'salary review', 'salary increase', 'salary adjustment', 'aumento de sueldo', 'ajuste salarial',
+    'payroll update', 'actualizacion de nomina', 'bonus payment', 'pago del bonus', 'employee handbook',
+    'manual del empleado', 'evaluacion de desempeno', 'performance review', 'benefits enrollment', 'open enrollment',
+  ]],
+];
+
+/** Fraude del CEO / BEC: el gancho («¿estás disponible?») y lo que de verdad piden (dinero o cuentas). */
+export const BEC_HOOK = [
+  'estas disponible', 'esta disponible?', 'are you available', 'are you at your desk', 'estas en la oficina',
+  'necesito que me hagas un favor', 'necesito un favor', 'hazme un favor', 'i need a favor', 'quick favor',
+  'favor discreto', 'discreto', 'discreet', 'confidencial', 'confidential', 'estoy en una reunion', "i'm in a meeting",
+  'im in a meeting', 'no puedo hablar', "can't talk", 'cannot talk', 'cuanto antes', 'asap', 'urgente', 'urgent',
+  'he cambiado de banco', 'cambiado de banco', 'changed my bank', 'que datos necesitas', 'what do you need',
+];
+export const BEC_MONEY = [
+  'tarjetas regalo', 'tarjeta regalo', 'gift cards', 'gift card', 'envia los codigos', 'enviame los codigos',
+  'send me the codes', 'rasca la tarjeta', 'scratch the card', 'transferencia urgente', 'urgent wire', 'wire transfer',
+  'urgent transfer', 'cambio de cuenta bancaria', 'nueva cuenta bancaria', 'nuevo iban', 'mi nueva cuenta',
+  'new bank account', 'new account details', 'update my direct deposit', 'direct deposit', 'deposito directo',
+  'cambio de cuenta de nomina', 'la nomina de este mes', 'my paycheck', 'payroll account', 'cuenta de la nomina',
+];
+
+/** Fraude por adelantado («419»): herencias, fondos bloqueados, porcentajes. */
+export const ADVANCE_FEE = [
+  'difunto', 'fallecido', 'deceased', 'late client', 'next of kin', 'pariente mas cercano', 'sin beneficiario',
+  'without beneficiary', 'no beneficiary', 'unclaimed', 'sin reclamar', 'fondos', 'the funds', 'transferir los fondos',
+  'transfer the funds', 'barrister', 'abogado', 'attorney', 'diplomat', 'diplomatico', 'consignment', 'compartir el',
+  'share the', 'nombre completo', 'full name', 'total confidencialidad', 'strict confidence', 'million dollars',
+  'millones de dolares', 'usd', 'mutual benefit', 'beneficio mutuo', 'business proposal', 'propuesta de negocio',
+  'widow', 'viuda', 'charity', 'caridad', 'compensation fund', 'fondo de compensacion',
+];
+
+/** Sin alguna de estas no es un «timo nigeriano» (abogados y fondos aparecen en correos normales). */
+const ADVANCE_FEE_CORE = [
+  'difunto', 'fallecido', 'deceased', 'late client', 'next of kin', 'pariente mas cercano', 'sin beneficiario',
+  'without beneficiary', 'no beneficiary', 'unclaimed', 'sin reclamar', 'barrister', 'consignment', 'compartir el',
+  'share the', 'business proposal', 'propuesta de negocio', 'compensation fund', 'fondo de compensacion', 'widow', 'viuda',
+];
+
+/** Extorsión («te he grabado»), con o sin dirección de bitcoin. */
+export const EXTORTION = [
+  'te he grabado', 'te grabe', 'he grabado', 'i recorded you', 'recorded you', 'i have recorded', 'webcam', 'tu camara',
+  'your camera', 'webs para adultos', 'paginas para adultos', 'sitios para adultos', 'adult websites', 'adult sites',
+  'porn', 'porno', 'pornografia', 'hackeado tu dispositivo', 'hackeado tu', 'hacked your device', 'hacked your',
+  'acceso a tu dispositivo', 'access to your device', 'malware', 'troyano', 'trojan', 'todos tus contactos',
+  'all your contacts', 'your contacts', 'tus contactos', 'enviare el video', 'send the video', 'publicare',
+  'no contactes con la policia', 'no intentes contactar con la policia', 'contact the police', 'policia', 'police',
+  'en bitcoin', 'in bitcoin', 'bitcoin', 'btc', '48 horas', '48 hours', 'tu contrasena es', 'your password is',
+];
+
+/** Sin alguna de estas no es una extorsión (puede ser un aviso que habla de ellas). */
+const EXTORTION_CORE = [
+  'te he grabado', 'te grabe', 'he grabado', 'i recorded you', 'recorded you', 'i have recorded', 'hackeado tu',
+  'hacked your', 'acceso a tu dispositivo', 'access to your device', 'enviare el video', 'send the video',
+];
+
+/** Productos típicos del spam masivo. */
+export const SPAM_OFFER = [
+  'iptv', 'live tv channels', 'canales de tv', 'canales en directo', 'fire stick', 'firestick', 'm3u',
+  'subscription 1 year', '12 months subscription', 'suscripcion 1 ano', 'movies & series',
+  'movies and series', 'peliculas y series', 'seo services', 'servicios seo', 'first page of google',
+  'primera pagina de google', 'backlinks', 'web design services', 'viagra', 'cialis', 'weight loss',
+  'perder peso', 'replica watches', 'relojes replica', 'casino', 'free spins', 'lead generation', 'email list',
+  'business database', 'base de datos de empresas', 'guest post',
+];
+
+/** Frases que piden escanear un código QR. */
+const QR_PHRASES = [
+  'escanea el codigo qr', 'escanee el codigo qr', 'escanea este codigo qr', 'escanea el qr', 'escanear el codigo qr',
+  'scan the qr code', 'scan this qr code', 'scan the qr', 'scan the code', 'scan the barcode', 'codigo qr', 'qr code',
+  'escaneie o codigo qr', 'scannez le code qr',
 ];
 
 /** Vocabulario de facturas, cargos y suscripciones (el gancho del fraude telefónico). */
@@ -218,10 +400,30 @@ export const contentAnalyzer = defineAnalyzer({
       });
     }
 
-    // Texto en el que buscar: asunto, nombre y cuerpo (visible y oculto)
-    const bodyText = [...email.textBodies, ...email.htmlBodies.map(htmlToText)].join('\n').slice(0, MAX_TEXT);
-    const text = normalizeForSearch(`${subject}\n${fromName}\n${bodyText}`);
+    // Texto en el que buscar: asunto, nombre y cuerpo visible (lo oculto con estilos se quita:
+    // si no, «con<span hidden>xq</span>traseña» se leería «conxqtraseña»). También se lee el texto
+    // de las invitaciones de calendario adjuntas, que llegan con su propio enlace.
+    const calendarText = email.attachments
+      .filter((a) => /calendar/i.test(a.contentType) || /\.ics$/i.test(a.filename))
+      .map((a) => new TextDecoder().decode(a.data.subarray(0, 100_000)).replace(/\r?\n[ \t]/g, '').replace(/\\n/g, '\n'));
+    const bodyText = [...email.textBodies, ...email.htmlBodies.map((h) => htmlToText(stripHidden(h))), ...calendarText].join('\n').slice(0, MAX_TEXT);
+    const plainText = normalizeForSearch(`${subject}\n${fromName}\n${bodyText}`);
+    const leet = unLeet(plainText);
+    const text = leet.text;
     const keywords: KeywordGroup[] = [];
+    const mixed = mixedScriptWords(`${subject}\n${fromName}\n${bodyText}`);
+    if (mixed.length) {
+      findings.push({
+        rule: 'content.obfuscated-text',
+        message: `Hay palabras que mezclan letras latinas con cirílicas o griegas que se ven iguales (p. ej. «${mixed[0]}»): es un truco para que los filtros no lean el texto.`,
+      });
+    }
+    if (leet.words.length) {
+      findings.push({
+        rule: 'content.obfuscated-text',
+        message: `Escribe palabras con números en lugar de letras («${leet.words.slice(0, 3).join('», «')}») para esquivar los filtros.`,
+      });
+    }
 
     // 2. Afirmaciones falsas de seguridad (en el texto o en cabeceras X- inventadas)
     const trust = findPhrases(text, FAKE_TRUST, true);
@@ -245,7 +447,7 @@ export const contentAnalyzer = defineAnalyzer({
     const credentialWords = [
       ...findPhrases(text, CREDENTIAL_ACTIONS, true),
       ...findPhrases(text, CREDENTIAL_TARGETS, true).filter((w) =>
-        new RegExp(`(introduce|introduzca|indica|indique|facilita|facilite|envia|envie|confirma|confirme|verifica|verifique|actualiza|actualice|escribe|enter|provide|send|confirm|verify|update|reply with|responde con)\\b.{0,40}${w}`).test(text),
+        new RegExp(`(introduce|introduzca|introducir|indica|indique|facilita|facilite|envia|envie|confirma|confirme|confirmar|verifica|verifique|verificar|actualiza|actualice|valida|valide|validar|proporciona|proporcione|escribe|enter|provide|send|confirm|verify|update|validate|reply with|responde con|confirmez|confirmer|verifiez|saisissez|fournir|informe|atualize|digite)\\b.{0,40}${w}`).test(text),
       ),
     ];
     if (credentialWords.length) {
@@ -268,6 +470,83 @@ export const contentAnalyzer = defineAnalyzer({
     if (money.length >= 2) {
       keywords.push({ category: 'Dinero o premios', words: money });
       findings.push({ rule: 'content.money-lure', message: `Promete dinero o premios: «${money.slice(0, 4).join('», «')}».` });
+    }
+
+    // 5b. Pretextos típicos (los de marcas no cuentan si el remitente es de verdad esa marca)
+    const fromRegDomain = from?.domain ? registrableDomain(toUnicodeHost(from.domain)) : '';
+    const senderIsBrand = fromRegDomain ? brandOfDomain(fromRegDomain) !== null : false;
+    // Un pretexto sin nada que pulsar ni abrir (un aviso interno que habla de estafas) no cuenta
+    const hasAction =
+      email.attachments.length > 0 ||
+      email.htmlBodies.some((h) => {
+        const scan = scanHtml(h);
+        return scan.anchors.some((a) => /^\s*(https?:|\/\/|www\.)/i.test(a.href)) || scan.embeds.length > 0 || scan.forms.length > 0;
+      }) ||
+      email.textBodies.some((t) => /\b(https?:\/\/|www\.)\S/i.test(t)) ||
+      (findPhrases(text, QR_PHRASES).length > 0 && email.htmlBodies.some((h) => /<img\b/i.test(h)));
+    const pretexts = senderIsBrand || !hasAction ? [] : PRETEXTS.map(([theme, phrases]) => ({ theme, found: findPhrases(text, phrases) })).filter((p) => p.found.length);
+    if (pretexts.length) {
+      keywords.push({ category: 'Pretexto', words: pretexts.flatMap((p) => p.found).slice(0, 6) });
+      findings.push({
+        rule: 'content.pretext',
+        message: `Usa un pretexto muy típico del phishing (${pretexts.map((p) => p.theme).join('; ')}): «${pretexts[0]!.found[0]}».`,
+      });
+    }
+    const impersonated = senderIsBrand ? [] : brandsMentioned(fromName);
+    if (credentialWords.length && (urgency.length || pretexts.length)) {
+      findings.push({
+        rule: 'content.combo',
+        message: `Junta la petición de datos con ${urgency.length ? 'prisas o amenazas' : 'un pretexto típico'}: es la fórmula clásica del phishing.`,
+      });
+    } else if (pretexts.length && impersonated.length) {
+      findings.push({
+        rule: 'content.combo',
+        message: `Firma como ${impersonated[0]!.name} sin escribir desde su dominio y usa un pretexto típico con un enlace o adjunto: es la fórmula clásica del phishing.`,
+      });
+    }
+
+    // 5c. Fraude del CEO, fraude por adelantado, extorsión y spam (al menos dos expresiones)
+    const becMoney = findPhrases(text, BEC_MONEY);
+    const bec = [...becMoney, ...findPhrases(text, BEC_HOOK)];
+    if (becMoney.length && bec.length >= 2) {
+      keywords.push({ category: 'Fraude del CEO', words: bec });
+      findings.push({
+        rule: 'content.bec',
+        message: `Pide un favor con dinero o datos bancarios («${bec.slice(0, 3).join('», «')}»). Antes de pagar o cambiar una cuenta, confírmalo por teléfono con esa persona.`,
+      });
+    }
+    const advance = findPhrases(text, ADVANCE_FEE);
+    const advanceCore = findPhrases(text, ADVANCE_FEE_CORE);
+    if (advanceCore.length && (advance.length >= 3 || (advance.length >= 2 && money.length))) {
+      keywords.push({ category: 'Fraude por adelantado', words: advance });
+      findings.push({
+        rule: 'content.advance-fee',
+        message: `Habla de herencias, fondos o porcentajes («${advance.slice(0, 3).join('», «')}»): es el «timo nigeriano», que acaba pidiendo pagos por adelantado.`,
+      });
+    }
+    const extortion = findPhrases(text, EXTORTION);
+    if (extortion.length >= 3 && findPhrases(text, EXTORTION_CORE).length) {
+      keywords.push({ category: 'Extorsión', words: extortion });
+      findings.push({
+        rule: 'content.extortion',
+        message: `Es una extorsión («${extortion.slice(0, 3).join('», «')}»). Son envíos masivos: no tienen ningún vídeo. No pagues ni respondas.`,
+      });
+    }
+    const spamOffer = findPhrases(text, SPAM_OFFER);
+    if (spamOffer.length >= 2) {
+      keywords.push({ category: 'Spam', words: spamOffer });
+      findings.push({ rule: 'content.spam-offer', message: `Anuncia productos típicos del spam: «${spamOffer.slice(0, 4).join('», «')}».` });
+    }
+
+    // 5d. Quishing: un código QR para «reactivar» la cuenta (el enlace va dentro de la imagen)
+    const qr = findPhrases(text, QR_PHRASES);
+    const hasImage = email.htmlBodies.some((h) => /<img\b/i.test(h)) || email.attachments.some((a) => /^image\//i.test(a.contentType));
+    const accountContext = urgency.length || credentialWords.length || pretexts.length || /\b(cuenta|account|acceso|access|contrasena|password|autenticacion|authentication|sesion|login|conta|compte)\b/.test(text);
+    if (qr.length && hasImage && accountContext) {
+      findings.push({
+        rule: 'content.quishing',
+        message: 'Te pide escanear un código QR para acceder a tu cuenta: el enlace va dentro de la imagen para que los filtros no lo vean, y en el móvil no tienes las protecciones del ordenador.',
+      });
     }
 
     // 6. Direcciones de criptomonedas (extorsiones tipo "te he grabado, paga en bitcoin")
@@ -323,6 +602,13 @@ export const contentAnalyzer = defineAnalyzer({
 
     // 9. Texto escondido con estilos
     const hidden = email.htmlBodies.map(hiddenText).join(' ');
+    const splitWords = email.htmlBodies.reduce((n, h) => n + hiddenInsideWords(h), 0);
+    if (splitWords) {
+      findings.push({
+        rule: 'content.hidden-text',
+        message: `Mete ${splitWords} trozo(s) de texto oculto en mitad de las palabras: tú lees «contraseña», pero los filtros leen otra cosa.`,
+      });
+    }
     if (hidden.length >= 80) {
       findings.push({
         rule: 'content.hidden-text',
@@ -334,6 +620,12 @@ export const contentAnalyzer = defineAnalyzer({
     const visibleChars = normalizeForSearch(email.htmlBodies.map(htmlToText).join(' ')).replace(/\s/g, '').length;
     if (email.htmlBodies.length && !email.textBodies.some((t) => t.trim().length > 50) && visibleChars < 40 && /<img\b/i.test(email.htmlBodies.join(''))) {
       findings.push({ rule: 'content.image-only', message: 'El mensaje casi no tiene texto: va en imágenes, que los filtros no pueden leer.' });
+    }
+
+    // 10b. Asunto gritando
+    const letters = cleanSubject.replace(/[^\p{L}]/gu, '');
+    if (letters.length >= 15 && cleanSubject.split(/\s+/).length >= 3 && letters === letters.toUpperCase() && letters !== letters.toLowerCase()) {
+      findings.push({ rule: 'content.shouting', message: `El asunto está todo en mayúsculas («${cleanSubject.slice(0, 60)}»), como el spam.` });
     }
 
     // 11. Cabeceras
