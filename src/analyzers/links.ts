@@ -1,4 +1,4 @@
-import { DANGEROUS_EXTENSIONS, DECOY_EXTENSIONS, FREE_HOSTING, OFF_CHANNEL_HOSTS, RISKY_TLDS, URL_SHORTENERS } from '../data/lists';
+import { DANGEROUS_EXTENSIONS, DECOY_EXTENSIONS, FORM_SERVICES, FREE_HOSTING, OFF_CHANNEL_HOSTS, RISKY_TLDS, URL_SHORTENERS } from '../data/lists';
 import { firstAddress } from '../parser/address';
 import { getHeader } from '../parser/headers';
 import type { RuleId } from '../scoring/rules';
@@ -15,7 +15,7 @@ import {
   toUnicodeHost,
   topLevelDomain,
 } from '../utils/domains';
-import { scanHtml } from '../utils/html';
+import { htmlToText, scanHtml } from '../utils/html';
 import { inspectAttachmentContent } from '../utils/attachment-content';
 import { extensionsOf, sniffType } from './attachments';
 import { defineAnalyzer, type Finding } from './types';
@@ -73,6 +73,27 @@ export function extractTextUrls(text: string): string[] {
     }
     return url;
   });
+}
+
+const BARE_DOMAIN = /(?<![\p{L}\p{N}@./:_%-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(\/[^\s<>"'`]*)?(?![\p{L}\p{N}@_-])/giu;
+const MAX_BARE = 50;
+
+/**
+ * Dominios escritos sin http:// ni www. («Entra en banco-falso.com/login», «wa.me/34600…»).
+ * Se devuelven con http:// delante para poder analizarlos. Solo cuentan los TLD reales.
+ */
+export function extractBareDomains(text: string): string[] {
+  const rest = text.replace(TEXT_URL, ' ');
+  const found = new Set<string>();
+  for (const m of rest.matchAll(BARE_DOMAIN)) {
+    const host = m[1]!.toLowerCase();
+    const tld = host.slice(host.lastIndexOf('.') + 1);
+    if (!hasValidTld(host) || NOT_A_TLD.has(tld)) continue;
+    const path = (m[2] ?? '').replace(/[.,;:!?'")»]+$/, '');
+    found.add(`http://${host}${path}`);
+    if (found.size >= MAX_BARE) break;
+  }
+  return [...found];
 }
 
 /** Dominio que aparenta el texto visible de un enlace, o null. */
@@ -242,6 +263,27 @@ export function analyzeUrl(rawHref: string, text = '', depth = 0): Omit<LinkInfo
     if (matchHostList(host, OFF_CHANNEL_HOSTS)) {
       issues.push({ rule: 'links.off-channel', message: `Abre un chat (${host}) para seguir la conversación fuera del correo, donde no hay filtros.` });
     }
+    const path = /^[a-z][a-z0-9+.-]*:[/\\]*[^/?#\\]*([^?#]*)/i.exec(href)?.[1] ?? '';
+    const formService = FORM_SERVICES.find(([h, p]) => (host === h || host.endsWith(`.${h}`)) && p.test(path));
+    if (formService) {
+      issues.push({
+        rule: 'links.form-service',
+        message: `Es un formulario de ${formService[0]}: cualquiera puede crear uno para pedir contraseñas o datos sin montar una web.`,
+      });
+    }
+    // Otro dominio escrito en la ruta: https://web-cualquiera.net/www.mibanco.es/login
+    for (const m of path.matchAll(/(?:^|[/=@.-])((?:www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,})(?=[/?#&]|$)/gi)) {
+      const inPath = m[1]!.toLowerCase();
+      const ext = inPath.slice(inPath.lastIndexOf('.') + 1);
+      if (!hasValidTld(inPath) || NOT_A_TLD.has(ext) || registrableDomain(inPath) === registrableDomain(host)) continue;
+      if (inPath.startsWith('www.') || brandOfDomain(inPath)) {
+        issues.push({
+          rule: 'links.domain-in-path',
+          message: `Lleva «${inPath}» en la ruta para que parezca esa web, pero el dominio real es ${toUnicodeHost(host)}.`,
+        });
+        break;
+      }
+    }
     const tld = topLevelDomain(host);
     if (RISKY_TLDS.has(tld)) {
       issues.push({ rule: 'links.risky-tld', message: `El dominio usa el TLD «.${tld}», muy frecuente en campañas de phishing.` });
@@ -286,6 +328,9 @@ export function analyzeUrl(rawHref: string, text = '', depth = 0): Omit<LinkInfo
   return result(scheme, host || null);
 }
 
+/** Rutas de páginas de acceso o verificación. */
+const LOGIN_PATH = /log-?in|sign-?in|logon|auth|verif|webmail|owa|o365|office365|outlook|account|cuenta|valid|secure|session|password|passwd|contrase/i;
+
 export const linksAnalyzer = defineAnalyzer({
   id: 'links',
   title: 'Enlaces',
@@ -293,6 +338,7 @@ export const linksAnalyzer = defineAnalyzer({
     const raw: { href: string; text: string; source: LinkInfo['source']; hidden?: boolean }[] = [];
     let remoteImages = 0;
     let forms = 0;
+    const embeds: { url: string; kind: string }[] = [];
 
     for (const html of email.htmlBodies) {
       const scan = scanHtml(html);
@@ -301,11 +347,18 @@ export const linksAnalyzer = defineAnalyzer({
       // Las URL de las imágenes también se analizan: los píxeles de seguimiento
       // suelen ir a IPs camufladas o a los mismos alojamientos que el phishing.
       for (const src of scan.remoteImages) raw.push({ href: src.startsWith('//') ? `https:${src}` : src, text: '', source: 'imagen' });
+      for (const e of scan.embeds) {
+        raw.push({ href: e.url.startsWith('//') ? `https:${e.url}` : e.url, text: `[${e.kind}]`, source: 'html' });
+        embeds.push(e);
+      }
       forms += scan.forms.length;
       remoteImages += scan.remoteImages.length;
+      // URL y dominios escritos en el texto visible, fuera de los enlaces
+      const visible = htmlToText(html.replace(/<a\b[\s\S]*?<\/a\s*>/gi, ' '));
+      for (const url of [...extractTextUrls(visible), ...extractBareDomains(visible)]) raw.push({ href: url, text: '', source: 'texto' });
     }
     for (const text of email.textBodies) {
-      for (const url of extractTextUrls(text)) raw.push({ href: url, text: '', source: 'texto' });
+      for (const url of [...extractTextUrls(text), ...extractBareDomains(text)]) raw.push({ href: url, text: '', source: 'texto' });
     }
     // Enlaces dentro de adjuntos PDF, HTML o SVG (el phishing con PDF lleva ahí el enlace)
     for (const a of email.attachments) {
@@ -360,6 +413,34 @@ export const linksAnalyzer = defineAnalyzer({
         findings.push({
           rule: 'links.personalized',
           message: `${tracked.length} enlace(s) o imagen(es) llevan tu dirección (${recipient}) en la URL: al abrirlos confirmas que tu correo existe y lo lees.`,
+        });
+      }
+    }
+    if (embeds.length) {
+      const e = embeds[0]!;
+      findings.push({
+        rule: 'links.embedded',
+        message:
+          e.kind === 'meta refresh'
+            ? `El HTML redirige solo a ${e.url} (meta refresh) en cuanto se abre.`
+            : `El HTML incrusta otra web (${e.kind}: ${e.url}). Los correos legítimos no lo hacen y los programas de correo serios lo bloquean.`,
+      });
+    }
+    if (recipient) {
+      const variants = [recipient, encodeURIComponent(recipient).toLowerCase()];
+      const login = links.find(
+        (l) =>
+          l.source !== 'imagen' &&
+          l.host &&
+          !brandOfDomain(l.host) &&
+          variants.some((v) => l.href.toLowerCase().includes(v)) &&
+          LOGIN_PATH.test(l.href.replace(/^[a-z]+:\/\/[^/]*/i, '')) &&
+          !/unsub|baja|opt-?out|preferenc|remove|darse|newsletter/i.test(l.href),
+      );
+      if (login) {
+        findings.push({
+          rule: 'links.prefilled-login',
+          message: `El enlace a ${login.hostUnicode} lleva a una página de acceso con tu dirección ya escrita: así el formulario falso parece tu cuenta de verdad.`,
         });
       }
     }

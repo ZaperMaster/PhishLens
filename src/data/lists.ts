@@ -11,6 +11,8 @@ export const CORPORATE_WORDS = [
   'facturacion', 'billing', 'administracion', 'administrador', 'admin', 'banco', 'bank', 'equipo', 'team',
   'departamento', 'notificaciones', 'notificacion', 'noreply', 'no reply', 'cuenta', 'cuentas', 'account',
   'rrhh', 'recursos humanos', 'helpdesk', 'tesoreria', 'pagos', 'payments', 'oficial',
+  // Cargos que se suplantan en el fraude del CEO
+  'director', 'directora', 'ceo', 'cfo', 'gerente', 'presidente', 'presidenta', 'consejero delegado', 'managing director',
 ];
 
 /** Acortadores de URL: ocultan el destino real del enlace. */
@@ -86,6 +88,24 @@ export const FREE_HOSTING = [
   'i.imgur.com', 'imgur.com', 'ibb.co', 'i.ibb.co', 'postimg.cc', 'dropboxusercontent.com', 'qrco.de',
   'notion.site', 'canva.site', 'typedream.app', 'surge.sh', 'tiiny.site', 'w3s.link', 'nftstorage.link',
   'mypinata.cloud', 'fleek.co', 'on.fleek.co', '4everland.link', 'codepen.io', 'jsfiddle.net',
+];
+
+/** Formularios online: sirven para recoger contraseñas sin montar ninguna web. */
+export const FORM_SERVICES: [host: string, path: RegExp][] = [
+  ['docs.google.com', /^\/forms\//i],
+  ['forms.gle', /./],
+  ['forms.office.com', /./],
+  ['forms.microsoft.com', /./],
+  ['typeform.com', /./],
+  ['jotform.com', /./],
+  ['form.jotform.com', /./],
+  ['formstack.com', /./],
+  ['wufoo.com', /./],
+  ['123formbuilder.com', /./],
+  ['zfrmz.com', /./],
+  ['forms.zohopublic.com', /./],
+  ['formsite.com', /./],
+  ['surveymonkey.com', /^\/r\//i],
 ];
 
 /** Hosts de mensajería a los que te desvían para seguir la estafa fuera del correo. */

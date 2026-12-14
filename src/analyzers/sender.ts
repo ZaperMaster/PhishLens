@@ -77,6 +77,17 @@ export const senderAnalyzer = defineAnalyzer({
       }
     }
 
+    // 2b. Envío masivo (con enlace de baja) desde una cuenta gratuita: las listas de correo
+    // legítimas usan su propio dominio o un servicio de listas (que añade List-Id).
+    const unsubscribe = getHeader(email.headers, 'list-unsubscribe')?.value ?? '';
+    if (from && isFree && unsubscribe && !getHeader(email.headers, 'list-id')) {
+      const target = /https?:\/\/([^/>\s]+)/i.exec(unsubscribe)?.[1] ?? /mailto:[^@>\s]+@([^>?\s]+)/i.exec(unsubscribe)?.[1] ?? '';
+      findings.push({
+        rule: 'sender.bulk-freemail',
+        message: `Es un envío masivo (lleva enlace para darse de baja${target ? ` en ${target}` : ''}) hecho desde una cuenta gratuita de ${fromReg}: las empresas de verdad envían sus boletines desde su dominio.`,
+      });
+    }
+
     // 3. Homógrafos y dominios parecidos (From y Reply-To)
     const checked = new Set<string>();
     const domains: [string, string][] = [];
