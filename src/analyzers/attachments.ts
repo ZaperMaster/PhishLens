@@ -10,6 +10,7 @@ import { binaryToText, bytesToBinary } from '../parser/encoding';
 import { firstAddress } from '../parser/address';
 import { getHeader } from '../parser/headers';
 import { inspectAttachmentContent } from '../utils/attachment-content';
+import { htmlToText } from '../utils/html';
 import { defineAnalyzer, type Finding } from './types';
 
 export interface AttachmentIssue {
@@ -162,13 +163,13 @@ export async function analyzeAttachment(
     if (inner.length) {
       issues.push({ rule: 'attachments.dangerous', message: `El comprimido contiene ficheros peligrosos: ${inner.slice(0, 5).join(', ')}.` });
     }
-    if (!['docx', 'xlsx', 'pptx', 'docm', 'xlsm', 'pptm', 'odt', 'ods', 'odp', 'jar', 'apk'].includes(ext)) {
+    if (zip.encrypted) {
       issues.push({
-        rule: 'attachments.archive',
-        message: zip.encrypted
-          ? 'Es un ZIP protegido con contraseña: los antivirus no pueden ver lo que hay dentro.'
-          : `Es un ZIP con ${zip.names.length} fichero(s).`,
+        rule: 'attachments.encrypted-archive',
+        message: 'Es un ZIP protegido con contraseña: así los antivirus no pueden ver lo que hay dentro. Es un truco habitual para colar malware.',
       });
+    } else if (!['docx', 'xlsx', 'pptx', 'docm', 'xlsm', 'pptm', 'odt', 'ods', 'odp', 'jar', 'apk'].includes(ext)) {
+      issues.push({ rule: 'attachments.archive', message: `Es un ZIP con ${zip.names.length} fichero(s).` });
     }
   } else if (detected === 'ole' && oleHasMacros(data) && !MACRO_EXTENSIONS.has(ext)) {
     issues.push({ rule: 'attachments.macros', message: 'El documento de Office antiguo contiene macros (_VBA_PROJECT).' });
@@ -195,7 +196,7 @@ export async function analyzeAttachment(
   }
 
   // Lo que hay dentro de los PDF, HTML y SVG
-  const inspection = inspectAttachmentContent(data, detected, ext, recipient);
+  const inspection = inspectAttachmentContent(data, detected, /calendar/i.test(mime) ? 'ics' : ext, recipient);
   if (inspection) issues.push(...inspection.issues);
 
   return {
@@ -217,6 +218,16 @@ export const attachmentsAnalyzer = defineAnalyzer({
     const recipient = firstAddress(getHeader(email.headers, 'to')?.raw)?.address;
     const attachments = await Promise.all(email.attachments.map((a) => analyzeAttachment(a.filename, a.contentType, a.data, recipient)));
     const findings: Finding[] = attachments.flatMap((a) => a.issues.map((i) => ({ rule: i.rule, message: `${a.filename}: ${i.message}` })));
+    // Comprimido + contraseña escrita en el cuerpo: el cifrado solo sirve para esquivar el antivirus
+    const body = [...email.textBodies, ...email.htmlBodies.map(htmlToText)].join('\n');
+    const password = /(?:contrase(?:ñ|n)a|password|passwd|clave|pwd|pass|senha|mot de passe|kennwort)\s*(?:del? (?:archivo|fichero|zip|documento)\s*)?(?:es|is|:|=)\s*[«"'“]?([^\s«»"'“”]{3,30})/i.exec(body);
+    const archive = attachments.find((a) => ['zip', '7z', 'rar'].includes(a.detectedType ?? '') || /\.(zip|7z|rar|gz|tgz|ace|arj|cab|iso|img)$/i.test(a.filename));
+    if (password && archive && !findings.some((f) => f.rule === 'attachments.encrypted-archive')) {
+      findings.push({
+        rule: 'attachments.encrypted-archive',
+        message: `${archive.filename}: el correo da la contraseña del comprimido («${password[1]}»). Se cifra solo para que el antivirus no pueda revisarlo.`,
+      });
+    }
     const data: AttachmentsData = { attachments };
     return { findings, data };
   },

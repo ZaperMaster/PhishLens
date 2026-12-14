@@ -48,14 +48,43 @@ const REDIRECTS = [
 
 const uniq = (values: string[]) => [...new Set(values)];
 
+/** Decodifica base64 si el resultado es texto legible; si no, devuelve ''. */
+function decodeBase64Text(value: string): string {
+  try {
+    const text = atob(value.replace(/\s+/g, ''));
+    const printable = text.replace(/[^\x20-\x7e\t\r\n]/g, '').length;
+    return text.length && printable / text.length > 0.9 ? text : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Cadenas en base64 del JavaScript que esconden texto (URL, HTML, la dirección de la víctima).
+ * Se decodifican, sin ejecutar nada, para revisarlas como el resto del fichero.
+ */
+function decodedStrings(code: string): string {
+  const out: string[] = [];
+  for (const m of code.matchAll(/["'`]([A-Za-z0-9+/]{12,}={0,2})["'`]/g)) {
+    if (m[1]!.length > 200_000) continue;
+    const text = decodeBase64Text(m[1]!);
+    if (text) out.push(text);
+    if (out.length >= 50) break;
+  }
+  return out.join('\n');
+}
+
 /** Revisa un adjunto HTML o SVG. `recipient` es la dirección del destinatario, si se conoce. */
 export function inspectHtmlAttachment(data: Uint8Array, recipient?: string): ContentInspection {
   const issues: ContentIssue[] = [];
   const raw = binaryToText(bytesToBinary(data.subarray(0, MAX_SCAN)));
   const html = decodeEntities(raw);
+  const plainCode = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((m) => m[1] ?? '').join('\n');
+  const decoded = decodedStrings(plainCode);
   const scripts = [...raw.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((m) => m[1] ?? '').join('\n');
   const handlers = [...raw.matchAll(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi)].map((m) => m[1] ?? '').join('\n');
-  const code = `${scripts}\n${handlers}`;
+  const hiddenText = decodedStrings(`${scripts}\n${handlers}`);
+  const code = `${scripts}\n${handlers}\n${hiddenText}`;
 
   // 1. HTML smuggling: con JavaScript fabrica y descarga un fichero
   const smuggling = SMUGGLING_APIS.filter(([re]) => re.test(code) || (re.source.startsWith('data:') && re.test(raw))).map(([, name]) => name);
@@ -79,7 +108,8 @@ export function inspectHtmlAttachment(data: Uint8Array, recipient?: string): Con
   }
 
   // 3. Página falsa de inicio de sesión
-  const passwordField = [...html.matchAll(/<input\b([^>]*)>/gi)].some((m) => /^password$/i.test(parseAttributes(m[1] ?? '').type ?? ''));
+  const fullHtml = decoded ? `${html}\n${decoded}` : html;
+  const passwordField = [...fullHtml.matchAll(/<input\b([^>]*)>/gi)].some((m) => /^password$/i.test(parseAttributes(m[1] ?? '').type ?? ''));
   const scan = scanHtml(html);
   const posts = scan.forms.filter((a) => /^\s*https?:/i.test(a));
   if (passwordField) {
@@ -97,14 +127,25 @@ export function inspectHtmlAttachment(data: Uint8Array, recipient?: string): Con
 
   // 4. Redirección automática a otra web
   const redirects = uniq(
-    REDIRECTS.map((re) => re.exec(html)?.[1] ?? re.exec(code)?.[1] ?? '').filter((u) => /^(https?:)?\/\//i.test(u.trim())),
+    REDIRECTS.flatMap((re) => [re.exec(fullHtml)?.[1] ?? '', re.exec(code)?.[1] ?? '']).filter((u) => /^(https?:)?\/\//i.test(u.trim())),
   );
+  // location.href = atob("aHR0cHM6Ly8…"): la URL va codificada
+  for (const m of code.matchAll(/location(?:\.href)?\s*=\s*atob\s*\(\s*["'`]([A-Za-z0-9+/=]+)["'`]/g)) {
+    const url = decodeBase64Text(m[1]!).trim();
+    if (/^https?:\/\//i.test(url)) redirects.push(url);
+  }
   if (redirects.length) {
     issues.push({ rule: 'attachments.phish-page', message: `Al abrirlo te redirige a ${redirects[0]}: el adjunto solo sirve para llevarte a una web.` });
   }
 
   // 5. Lleva tu dirección escrita para rellenar el formulario (phishing dirigido)
-  if (recipient && (passwordField || posts.length || scripts) && html.toLowerCase().includes(recipient.toLowerCase())) {
+  const lowerRecipient = recipient?.toLowerCase() ?? '';
+  const carriesRecipient =
+    !!recipient &&
+    (fullHtml.toLowerCase().includes(lowerRecipient) ||
+      code.toLowerCase().includes(lowerRecipient) ||
+      raw.includes(btoa(recipient).replace(/=+$/, '')));
+  if (recipient && (passwordField || posts.length || scripts) && carriesRecipient) {
     issues.push({
       rule: 'attachments.phish-page',
       message: `Lleva tu dirección (${recipient}) escrita dentro, para que el formulario falso parezca personalizado.`,
@@ -115,7 +156,7 @@ export function inspectHtmlAttachment(data: Uint8Array, recipient?: string): Con
     ...scan.anchors.map((a) => a.href),
     ...posts,
     ...redirects,
-    ...[...raw.matchAll(/\bhttps?:\/\/[^\s"'`<>()\\]+/gi)].map((m) => m[0]),
+    ...[...`${raw}\n${decoded}\n${hiddenText}`.matchAll(/\bhttps?:\/\/[^\s"'`<>()\\]+/gi)].map((m) => m[0]),
   ])
     .map((u) => u.trim())
     .filter((u) => /^(https?:)?\/\//i.test(u))
@@ -148,9 +189,17 @@ export function inspectPdf(data: Uint8Array): ContentInspection {
   return { issues, urls: urls.slice(0, MAX_URLS) };
 }
 
+/** Invitación de calendario: solo se sacan sus enlaces (el texto lo lee el análisis de contenido). */
+export function inspectCalendar(data: Uint8Array): ContentInspection {
+  const text = binaryToText(bytesToBinary(data.subarray(0, MAX_SCAN))).replace(/\r?\n[ \t]/g, '');
+  const urls = uniq([...text.matchAll(/\bhttps?:\/\/[^\s"'<>\\,;]+/gi)].map((m) => m[0]));
+  return { issues: [], urls: urls.slice(0, MAX_URLS) };
+}
+
 /** Elige la inspección según el tipo real (`detected`) o la extensión. */
 export function inspectAttachmentContent(data: Uint8Array, detected: string | null, ext: string, recipient?: string): ContentInspection | null {
   if (detected === 'pdf') return inspectPdf(data);
+  if (ext === 'ics') return inspectCalendar(data);
   if (detected === 'html' || detected === 'svg' || ['html', 'htm', 'shtml', 'xhtml', 'svg', 'mht', 'mhtml'].includes(ext)) {
     return inspectHtmlAttachment(data, recipient);
   }

@@ -1,4 +1,5 @@
 import { firstAddress, parseAddressList } from '../parser/address';
+import { parseEml } from '../parser/eml';
 import { getHeader } from '../parser/headers';
 import type { ParsedEmail } from '../parser/types';
 import { RULES, type RuleKind } from '../scoring/rules';
@@ -6,7 +7,7 @@ import { computeScore, type ScoreResult } from '../scoring/score';
 import { attachmentsAnalyzer } from './attachments';
 import { authAnalyzer } from './auth';
 import { contentAnalyzer } from './content';
-import { extractIocs, type Iocs } from './iocs';
+import { extractIocs, MAX_IOCS, type Iocs } from './iocs';
 import { linksAnalyzer } from './links';
 import { routeAnalyzer } from './route';
 import { senderAnalyzer } from './sender';
@@ -61,8 +62,26 @@ function summarize(email: ParsedEmail): Summary {
   };
 }
 
+/** Reglas del correo adjunto que también cuentan para el de fuera (no las de autenticación ni ruta). */
+const NESTED_ANALYZERS = new Set<AnalyzerId>(['content', 'links', 'attachments']);
+const NESTED_SENDER_RULES = new Set(['sender.display-spoof', 'domain.homograph', 'domain.lookalike', 'domain.invalid-tld']);
+
+/** Correos adjuntos (.eml o message/rfc822), que el phishing usa para esconder el contenido real. */
+function nestedEmails(email: ParsedEmail): { name: string; email: ParsedEmail }[] {
+  return email.attachments
+    .filter((a) => /^message\/rfc822$/i.test(a.contentType) || /\.eml$/i.test(a.filename))
+    .slice(0, 5)
+    .flatMap((a) => {
+      try {
+        return [{ name: a.filename || 'correo.eml', email: parseEml(a.data) }];
+      } catch {
+        return [];
+      }
+    });
+}
+
 /** Ejecuta todos los analizadores y calcula el veredicto. */
-export async function analyzeEmail(email: ParsedEmail): Promise<Report> {
+export async function analyzeEmail(email: ParsedEmail, depth = 0): Promise<Report> {
   const outputs = await Promise.all(
     ANALYZERS.map(async (a) => ({ analyzer: a, output: await (a as { run(e: ParsedEmail): unknown }).run(email) })),
   );
@@ -77,6 +96,33 @@ export async function analyzeEmail(email: ParsedEmail): Promise<Report> {
     }
   }
   const recipient = firstAddress(getHeader(email.headers, 'to')?.raw)?.address;
+  let iocs = extractIocs(sections as Sections, recipient);
+
+  // Correos adjuntos: se analizan (un nivel) y sus señales de riesgo cuentan para este
+  if (depth === 0) {
+    for (const nested of nestedEmails(email)) {
+      const inner = await analyzeEmail(nested.email, 1);
+      findings.push({
+        rule: 'attachments.nested-email',
+        message: `Lleva adjunto el correo «${nested.name}» (asunto: «${inner.summary.subject || 'sin asunto'}»), que se ha analizado también: ${inner.score.score}/100.`,
+        analyzer: 'attachments',
+        kind: RULES['attachments.nested-email'].kind,
+        weight: RULES['attachments.nested-email'].weight,
+      });
+      for (const f of inner.findings) {
+        if (f.kind !== 'risk' || !(NESTED_ANALYZERS.has(f.analyzer) || NESTED_SENDER_RULES.has(f.rule))) continue;
+        findings.push({ ...f, analyzer: f.analyzer === 'sender' ? 'attachments' : f.analyzer, message: `En el correo adjunto «${nested.name}»: ${f.message}` });
+      }
+      const merge = (a: string[], b: string[]) => [...new Set([...a, ...b])].slice(0, MAX_IOCS);
+      iocs = {
+        emails: merge(iocs.emails, inner.iocs.emails),
+        domains: merge(iocs.domains, inner.iocs.domains),
+        ips: merge(iocs.ips, inner.iocs.ips),
+        urls: merge(iocs.urls, inner.iocs.urls),
+        sha256: merge(iocs.sha256, inner.iocs.sha256),
+      };
+    }
+  }
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
@@ -84,7 +130,7 @@ export async function analyzeEmail(email: ParsedEmail): Promise<Report> {
     score: computeScore(findings),
     findings,
     sections: sections as Sections,
-    iocs: extractIocs(sections as Sections, recipient),
+    iocs,
     warnings: email.warnings,
   };
 }
